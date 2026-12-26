@@ -4,15 +4,19 @@ import {esc, icon, kindIcon, date, day, button, size, fold, empty} from "./ui.js
 const labels = {
   cola:"En cola", trabajando:"Investigando", cancelando:"Cancelando", cancelado:"Cancelado",
   sesion:"Falta la sesión", permisos:"Revisar permisos", confirmacion:"En pausa", cuota:"Cuota agotada",
-  contexto:"Falta contexto", revision:"Requiere revisión", error:"Error de ejecución",
-  interrumpido:"Interrumpido", listo:"Verificado"
+  contexto:"Falta contexto", revision:"Sin veredicto", error:"Error de ejecución",
+  interrumpido:"Interrumpido", listo:"Comprobado",
+  FALSO:"Es un bulo", VERDADERO:"Es verdad", CONTEXTO:"Necesita contexto", ALERTA:"Hay motivos para dudar",
+  "NO VERIFICABLE":"No se puede comprobar", "SIN VEREDICTO":"Sin veredicto"
 }
 const tones = {
   trabajando:"info", listo:"good", error:"bad", contexto:"warn", cuota:"warn", revision:"warn",
-  sesion:"warn", permisos:"warn", FALSO:"bad", VERDADERO:"good", ALERTA:"warn", CONTEXTO:"info"
+  sesion:"warn", permisos:"warn", FALSO:"bad", VERDADERO:"good", ALERTA:"warn", CONTEXTO:"info",
+  "SIN VEREDICTO":"warn", "NO VERIFICABLE":"info"
 }
 export const pending = state => ["cola","trabajando","cancelando"].includes(state)
 export const paused = state => ["sesion","permisos","cuota","confirmacion"].includes(state)
+export const resultLabel = job => labels[job.verdict || job.state] || ""
 const badge = value => `<span class="badge ${tones[value] || ""}">${esc(labels[value] || value)}</span>`
 const textLine = (title, text) => text ? `<div class="input-line"><small>${esc(title)}</small><div class="literal">${esc(text)}</div></div>` : ""
 const back = (hash, text) => `<a class="back" href="#${hash}">${icon("back")}${esc(text)}</a>`
@@ -69,7 +73,7 @@ function claimView(job) {
         ${matches.slice(1).map(proof).join("")}</details>` : "") :
       `<p class="small">No consta una cita pública reproducible para esta afirmación. Consulta el informe completo y sus límites.</p>`
     return `<details class="card fold claim" id="claim-${i}"><summary><span>
-      <small>${esc(item.id)} · ${esc(item.valoracion || item.veredicto || item.calificacion || "Sin calificación")}</small>
+      <small>${esc(labels[item.valoracion] || item.valoracion || item.veredicto || item.calificacion || "Sin calificación")}</small>
       ${esc(clean(item.texto || item.descripcion))}<span class="trace">${icon("search")}¿Dónde está la prueba?</span>
       </span></summary><div>${details}</div></details>`
   })
@@ -100,35 +104,68 @@ function previous(job) {
   </aside>`
 }
 
+function conclusion(grade, headline, text, meta="") {
+  const symbol = ({FALSO:"x",VERDADERO:"check",CONTEXTO:"bulb",ALERTA:"search"})[grade] || "search"
+  return `<section class="card conclusion">
+    <div class="row heading-result">
+      <span class="symbol ${tones[grade] || "warn"}">${icon(symbol)}</span>
+      <h1>${esc(labels[grade] || "Sin veredicto")}</h1>
+    </div>
+    <p class="lead">${esc(headline)}</p>
+    ${text}${meta}
+  </section>`
+}
+
 function report(r, old=false, job=null) {
-  const limits = r.limitaciones?.length ? `<div class="aside"><b>Lo que queda por comprobar</b><ul>
-    ${r.limitaciones.map(t => `<li>${esc(clean(t))}</li>`).join("")}</ul></div>` : ""
-  const claims = r.afirmaciones.map(a => textLine(a.id + " · " + (a.valoracion || "Sin calificación"),clean(a.texto)))
-    .concat(r.multimedia.map(m => textLine(m.id + " · " + m.veredicto,clean(m.descripcion)))).join("")
+  const summary = clean(r.resumen).trim()
+  const headline = clean(r.titular).trim()
+  // Solo enlazar referencias a fuentes que se reabrieron al comprobar el informe.
+  const cited = esc(summary).replace(/\[(\d+)\]/g, (ref,n) => {
+    const source = r.fuentes.find(s => String(s.n) === n)
+    if (!source || !/^https?:\/\//i.test(source.url)) return ref
+    return `<a class="citation" href="${esc(source.url)}" target="_blank" rel="noopener noreferrer nofollow"
+      aria-label="Abrir fuente ${n} en ${esc(new URL(source.url).hostname)}">${ref}</a>`
+  })
+  // No cortar una frase ni descartar una salvedad de un informe antiguo.
+  const reason = !summary || headline===summary ? "" : summary.length <= 350 ?
+    `<p>${cited}</p>` :
+    `<details class="explanation" id="reason"><summary>¿Por qué?</summary><p>${cited}</p></details>`
+  const limits = r.limitaciones?.length ? `<details class="explanation" id="limits">
+    <summary>Qué queda por comprobar</summary><ul>
+    ${r.limitaciones.map(t => `<li>${esc(clean(t))}</li>`).join("")}</ul></details>` : ""
+  const meta = `<div class="row meta"><span>Confianza ${esc(r.confianza.toLowerCase())}</span>
+    <span>Verificado con IA el ${esc(r.fecha.split("-").reverse().join("/"))}</span></div>`
+  const claims = r.afirmaciones.map(a => textLine(labels[a.valoracion] || a.valoracion || "Sin calificación",clean(a.texto)))
+    .concat(r.multimedia.map(m => textLine(m.veredicto,clean(m.descripcion)))).join("")
   const reply = r.compartible && !old ? `<section class="card answer">
     <h2>${icon("chat")}Respuesta para WhatsApp</h2>
     <div id="reply" class="literal">${esc(r.respuesta)}</div>
     <div class="actions row">${button("copy","Copiar respuesta","copy","primary")}
     ${navigator.share ? button("send","Enviar por…","share") : ""}</div>
     ${job ? exportsFor(job) : ""}</section>` :
-    `<div class="card quiet">${old ? "Estás viendo una versión anterior. Vuelve al último intento para copiar la respuesta." :
-    "No hay una conclusión verificable que reenviar. Revisa las limitaciones o añade contexto."}</div>`
-  return `<section class="card report">
-    <div class="row meta">${badge(r.calificacion)}<span>Confianza ${esc(r.confianza.toLowerCase())}</span>
-    <span>${esc(r.fecha.split("-").reverse().join("/"))}</span></div>
-    <h1 class="title">${esc(clean(r.titular))}</h1>
-    ${r.compartible && !old ? button("reply","Ir a la respuesta","chat","subtle gap") : ""}
-    <p>${esc(clean(r.resumen))}</p>${limits}
-    <div class="row small space">${icon("shield")}Verificación con IA · ${r.rondas === 1 ? "Una ronda de auditoría" : r.rondas + " rondas de auditoría"}</div>
-  </section>${reply}
-  ${job && !old ? `<div class="row actions conversation">${button("followup","Me han contestado","chat","secondary")}</div>` : ""}
-  ${job ? claimView(job) : claims ? fold("claims","Por afirmación",claims) : ""}
-  ${sources(r.fuentes)}
-  ${fold("full","Informe completo",`<div class="prose">${r.informe}</div>`)}`
+    (old ? `<p class="small space">Esta es una versión anterior. Vuelve al caso actual para ver el último resultado.</p>` : "")
+  const proofList = (job ? claimView(job) : claims) + sources(r.fuentes)
+  return `${conclusion(r.calificacion,headline,reason+limits,meta)}${reply}
+    ${job && !old ? `<div class="row actions conversation">${button("followup","Me han contestado","chat","secondary")}</div>` : ""}
+    ${proofList ? fold("evidence","Ver pruebas y fuentes",proofList) : ""}
+    ${fold("full","Leer el informe completo",`<div class="prose">${r.informe}</div>`)}`
 }
 
 export function sharedReport(r) {
   return `<div class="content">${back("compartidos","Compartidos")}${report(r)}</div>`
+}
+
+function incomplete(job, old) {
+  const reason = job.review_reason === "correction" ?
+    "La revisión detectó imprecisiones en el informe. Por eso no hay una respuesta para reenviar." :
+    job.review_reason === "rejected" ?
+    "El informe no superó la revisión final. Es mejor no reenviar la noticia hasta comprobarla." :
+    "La comprobación no se completó. No hay un informe fiable para compartir."
+  const expired = job.media_expired && job.input.files.length
+  const action = old ? "" : expired ?
+    `<p>Para volver a comprobarlo, adjunta los archivos de nuevo.</p>` :
+    `<div class="actions row">${button("retry","Volver a comprobar","retry","primary")}</div>`
+  return conclusion("revision","No hemos podido confirmar si es un bulo.",`<p>${reason}</p>${action}`)
 }
 
 function status(job, settings) {
@@ -156,15 +193,15 @@ function original(job) {
   const extracts = (job.extracts || []).map(m =>
      textLine(m.id + " · Transcripción automática, puede contener errores",m.transcripcion_automatica) +
      textLine(m.id + " · Limitación",m.limitacion)).join("")
-  return fold("material","Material recibido",textLine("Mensaje",data.text)+textLine("Enlace",data.url)+
+  return fold("material","Ver lo que enviaste",textLine("Mensaje",data.text)+textLine("Enlace",data.url)+
     textLine("Contexto y pregunta",data.context)+files+extracts+
     `<p class="small">Recibido el ${date(job.created)}. ${files ? job.media_expired ? "Adjuntos caducados." :
     "Archivos hasta el "+day(job.created+7*86400)+"." : ""} Caso hasta el ${day(job.expires)}.</p>`)
 }
 
 function history(job) {
-  if (!job.history.length) return ""
-  return fold("history","Historial de intentos",job.history.map(h =>
+  if (job.history.length < 2) return ""
+  return fold("history","Intentos anteriores",job.history.map(h =>
     `<div class="history row between"><div><b>Intento ${h.number} · ${esc(labels[h.state] || h.state)}</b>
     <small>${date(h.started)}${h.ended ? " · "+Math.ceil((h.ended-h.started)/60)+" min" : ""}</small>
     <small>${esc(h.version)}</small></div>
@@ -172,37 +209,46 @@ function history(job) {
   ).join(""))
 }
 
+function technical(job) {
+  const notes = job.audit ? `<details id="audit" class="notes"><summary>Notas del revisor</summary>
+    <p class="small">Cada ronda es una revisión del borrador. «CAMBIOS» pide corregirlo, «VETO» lo rechaza y «PALANTE» lo aprueba. Estas decisiones solo se refieren al borrador.</p>
+    <div class="prose">${job.audit}</div></details>` : ""
+  const logs = job.proofs?.length ? `<details id="proofs" class="notes"><summary>Registro de consultas (${job.proofs.length})</summary>
+    ${job.proofs.map(row => `<div class="input-line"><b>${esc(new URL(row.url).hostname)}</b>
+      <small>${esc(new Date(row.fecha).toLocaleString("es-ES"))} · ${Object.keys(row.coincidencias).length} evidencias</small>
+      <a target="_blank" rel="noreferrer noopener" href="${esc(row.url)}">${esc(row.url)}</a>
+      <small>SHA-256 · ${esc(row.sha256)}</small></div>`).join("")}</details>` : ""
+  return notes || logs ? fold("technical","Detalles técnicos",notes+logs) : ""
+}
+
 export function jobView(job, settings) {
   const old = job.viewing !== job.attempt
-  let body = previous(job)
+  const state = old ? job.history.find(h=>h.number===job.viewing)?.state : job.state
+  const unfinished = state === "revision"
+  let body = ""
   if (old) body += `<div class="notebox warn">Intento ${job.viewing}. <a href="#caso/${job.id}">Volver al caso actual</a></div>`
-  body += job.report && (old || job.state === "listo") ? report(job.report,old,job) :
-    old ? empty("time","Sin informe entregable","Este intento no produjo un informe aprobado.") : status(job,settings)
+  body += unfinished ? incomplete(job,old) :
+    job.report && state === "listo" ? report(job.report,old,job) :
+    old ? empty("time","Sin veredicto","Este intento terminó sin un informe.") : status(job,settings)
+  body += previous(job)
   if (job.thread?.replies?.length) {
     body += `<h2 class="section-title">Respuestas a este informe</h2>${listing(job.thread.replies)}`
   }
-  if (job.state === "listo" && settings.guest && !old) {
-    body += `<div class="card"><h3>${job.shared ? "Compartido en el panel" : "Solo tú puedes ver este caso"}</h3>
-      <p class="small space">${job.shared ? "La cuenta invitada puede consultar este informe." :
-       "Tú decides si das acceso al informe desde el panel."}</p>
-      <div class="actions row">${job.shared ? `<a class="button secondary" href="#informe/${job.shared}">Ver informe compartido</a>` +
-       button("unshare","Retirar acceso","x","secondary danger") : button("publish","Compartir","people")}</div></div>`
+  const canShare = job.state === "listo" && job.report && settings.guest && !old
+  if (canShare && job.shared) {
+    body += `<p class="small space">La cuenta invitada puede ver este informe.
+      <a href="#informe/${esc(job.shared)}">Ver la copia compartida</a></p>`
   }
-  if (job.audit) body += fold("audit","Auditoría editorial",`<div class="prose">${job.audit}</div>`)
-  if (job.proofs?.length) body += fold("proofs","Registro de reaperturas ("+job.proofs.length+")",
-      job.proofs.map(row => `<div class="input-line"><b>${esc(new URL(row.url).hostname)}</b>
-       <small>${esc(new Date(row.fecha).toLocaleString("es-ES"))} · ${Object.keys(row.coincidencias).length} evidencias</small>
-       <a target="_blank" rel="noreferrer noopener" href="${esc(row.url)}">${esc(row.url)}</a>
-       <small>SHA-256 · ${esc(row.sha256)}</small></div>`).join(""))
   body += original(job) + history(job)
+  if (!pending(state)) body += technical(job)
   if (!pending(job.state) && !old) {
-    const repeat = !paused(job.state) && !(job.media_expired && job.input.files.length)
+    const repeat = !unfinished && !paused(job.state) && !(job.media_expired && job.input.files.length)
     body += `<div class="row actions">
       ${repeat ? button("retry",job.state === "contexto" ? "Aportar contexto" : "Nuevo intento","retry",job.state === "contexto" ? "primary" : "secondary") : ""}
       ${button("another","Cambiar archivos","attach")}
       ${button("delete","Borrar","trash","subtle danger")}</div>`
   }
-  const sharing = job.state === "listo" && settings.guest && !old ?
+  const sharing = canShare ?
     (job.shared ? button("unshare","Retirar acceso","people","subtle") : button("publish","Compartir","people","subtle")) : ""
   return `<div class="content"><div class="row between gap">${back("bandeja","Bandeja")}${sharing}</div>${body}</div>`
 }

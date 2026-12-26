@@ -1,7 +1,7 @@
 import {$, esc, api, icon, button, modal, question, toast, copy, validId} from "./ui.js"
 import {compose, prefill} from "./compose.js"
 import {followup, previewCard} from "./followup.js"
-import {jobView, listing, sharedReport, proposalView, pending} from "./reports.js"
+import {jobView, listing, sharedReport, proposalView, pending, resultLabel} from "./reports.js"
 
 let user, job, report, list = [], page = "", timer, generation = 0, signature = "", actionBusy = false
 const main = $("#page"), home = $("#home")
@@ -104,7 +104,7 @@ function settings() {
 function showList() {
   const term = $("#find").value.toLocaleLowerCase("es").trim()
   const filter = $("#filter").value
-  const rows = list.filter(j => [j.title,j.kind,j.verdict].join(" ").toLocaleLowerCase("es").includes(term) &&
+  const rows = list.filter(j => [j.title,j.kind,j.verdict,resultLabel(j)].join(" ").toLocaleLowerCase("es").includes(term) &&
     (!filter || filter === "done" && j.state === "listo" || filter === "active" && pending(j.state) ||
     filter === "other" && j.state !== "listo" && !pending(j.state)))
   $("#rows").innerHTML = !rows.length && list.length ?
@@ -186,10 +186,10 @@ async function refresh(navigate=false) {
     } else if (page === "informe") main.innerHTML = sharedReport(report)
     else if (page === "ajustes") main.innerHTML = settings()
     else if (page === "caso") {
-      const current = [job.id,job.viewing,job.state,job.phase,job.detail,job.shared,job.audit?.length,
+      const current = [job.id,job.viewing,job.state,job.phase,job.detail,job.shared,job.review_reason,job.audit?.length,
         job.extracts?.length,user.pause,user.online,job.report?.titular,JSON.stringify(job.thread),job.previews].join(":")
       if (signature !== current) {
-        const open = [...main.querySelectorAll("details[open]")].map(d=>d.id)
+        const open = navigate ? [] : [...main.querySelectorAll("details[open]")].map(d=>d.id).filter(Boolean)
         main.innerHTML = jobView(job,user)
         for (const key of open) if (document.getElementById(key)) document.getElementById(key).open=true
         signature=current
@@ -223,7 +223,6 @@ async function act(action, el) {
     case "poster": if (job?.report) previewCard(job); break
     case "followup": if (job?.report) followup(job,user.plan); break
     case "reload": location.reload(); break
-    case "reply": $("#reply")?.closest("section")?.scrollIntoView({block:"start"}); break
     case "copy": if (report?.respuesta) await copy(report.respuesta); break
     case "send":
       if (report?.respuesta) await navigator.share({text:report.respuesta})
@@ -265,7 +264,7 @@ async function act(action, el) {
         "Borrar",async()=>{await api(path+"borrar",{});location.hash="bandeja";toast("Caso eliminado")},true)
       break
     case "publish":
-      modal("Compartir informe",`<p>La cuenta invitada podrá ver el informe, sus fuentes y la respuesta en Compartidos. Revisa si aparecen datos privados. Los archivos originales, tu historial y la auditoría seguirán siendo privados.</p>
+      modal("Compartir informe",`<p>La cuenta invitada podrá ver el informe, sus fuentes y la respuesta en Compartidos. Revisa si aparecen datos privados. Los archivos originales, tu historial y las notas internas seguirán siendo privados.</p>
         <details class="space"><summary>Revisar el informe que va a ver</summary><div class="prose">${report.informe}</div></details>
         ${report.respuesta ? `<p class="aside literal">${esc(report.respuesta)}</p>` : ""}`,
         "Compartir",()=>post(path+"compartir",{attempt:job.attempt},"Informe compartido en el panel"))

@@ -53,7 +53,24 @@ afirmación concreta. Para cada evidencia web usa una URL literal abierta con le
 al menos tres palabras comprobables. Si la evidencia solo sirve para orientar, déjala en la tabla de
 búsquedas sin ID. Usa fuente_oficial para BOE e INE, y WebSearch para buscar. Devuelve una síntesis breve."""
 
-COORDINATOR = """Orquesta la investigación real del caso local. Lee captura.json con consultar y sigue
+PLAIN_LANGUAGE = """La primera pantalla es para alguien que acaba de recibir una noticia por WhatsApp.
+Escribe en español cotidiano. Tras la etiqueta del titular da el hecho comprobado más importante en
+una oración breve que se entienda sola, de unas 15 palabras. Aclara qué es falso si es un bulo.
+En CONTEXTO distingue con precisión qué parte es cierta y cuál es el matiz decisivo. En ALERTA o
+si faltan pruebas, di qué falta y evita convertir la incertidumbre en una acusación de falsedad.
+En el apartado «En resumen» usa tres frases cortas con referencias [n], unas 50 palabras. Empieza por
+la respuesta a la pregunta, explica la prueba decisiva y acaba con el límite que cambia la conclusión.
+Usa un ejemplo sencillo si ayuda. Deja los detalles secundarios en el cuerpo. Evita jerga, siglas sin
+explicar, notas del proceso y nombres de ficheros en el titular, el resumen y las respuestas para redes.
+No presupongas que quien lee ha visto el enlace. La respuesta para WhatsApp debe entenderse sola.
+Antes de terminar comprueba que las tres versiones dicen lo mismo. Distingue las acciones de cada
+persona y las fechas de cada paso. Para cada cifra, comprueba la unidad y qué se contó exactamente.
+Cuando el original sea el contenido cuestionado y no haya copia archivada, identifica la fuente por
+medio, título y fecha sin reproducir su URL, ni siquiera como texto o entre acentos graves. Conserva
+la dirección en la captura privada. Si el original es la prueba oficial, justifica su uso como tal."""
+
+COORDINATOR = (
+    """Orquesta la investigación real del caso local. Lee captura.json con consultar y sigue
 references/flujo.md, metodologia.md, calificaciones.md, redaccion.md, formato-evidencias.md y reglas.json
 dentro de references/. Puedes consultar en paralelo. Debes ejecutar los agentes con Agent/Task,
 subagent_type exactamente como se indica, en primer plano y esperando sus resultados.
@@ -82,10 +99,14 @@ y una mención a la asistencia de IA. Evita datos privados, identificadores y en
 Si el mensaje tergiversa una fuente oficial que lo acompaña, distingue ambos. Puedes enlazar el documento
 oficial como prueba si no contiene el bulo. El aviso de enlace al original exige justificar la distinción.
 Comprueba que cada número [n] remite al organismo correcto y en orden. Usa la versión real del plugin.
-El resumen y la respuesta deben ser fáciles de leer. Evita las digresiones.
+"""
+    + PLAIN_LANGUAGE
+    + """
 5. Ejecuta validar y corrige todos los errores y pendientes con guardar hasta obtener ok.
+Revisa también los avisos antes de cerrar. Si aparece enlace_al_original, comprueba el motivo.
 Termina en este punto. El trabajador inicia al auditor en OTRO proceso y genera el resultado. No lances
 el auditor, no fabriques dictámenes y no hagas una entrega en el chat."""
+)
 
 AUDIT = """Eres el auditor independiente. Usa indice, lee todos los documentos editoriales, el material
 y las referencias de tu papel con consultar. Revisa las imágenes pertinentes con ver_imagen. Usa validar,
@@ -99,10 +120,17 @@ Termina con UNA llamada a dictaminar con la tabla de trazabilidad y la justifica
 El sistema añade tu dictamen a 03-auditoria.md. PALANTE exige la versión actual sin cambios pendientes.
 Si hay algo que modificar, da CAMBIOS o VETO con correcciones precisas. Nunca apruebes por defecto."""
 
-FIX = """Corrige el caso. Lee 03-auditoria.md, el resto de documentos y las referencias con consultar.
+FIX = (
+    """Corrige el caso. Lee 03-auditoria.md, el resto de documentos y las referencias con consultar.
 Aplica TODOS los cambios de la última ronda, investigando más si hace falta. Conserva los ID y registra
-las nuevas pruebas. Corrige el informe y la respuesta con guardar y exige validar ok. No audites el caso.
+las nuevas pruebas. Corrige el informe y la respuesta con guardar y exige validar ok. Revisa cada aviso de validar,
+también cuando devuelva ok. Coteja uno a uno los puntos pendientes con las versiones guardadas.
+"""
+    + PLAIN_LANGUAGE
+    + """
+No audites el caso.
 El trabajador lo enviará a un auditor independiente cuando termines."""
+)
 
 
 def env() -> dict:

@@ -70,7 +70,7 @@ async def investigate(store: Store, job: dict):
         update("Verificando las evidencias")
         verify_research(case, roles)
         audit = Audit(case, number)
-        update("Iniciando la revisión editorial")
+        update("Comprobando la conclusión")
         review = await engine.invoke(cfg, attempt, number, update=update)
         models[f"auditoria_{number}"] = review.model
         decision = audit.verify(review.receipts)
@@ -80,13 +80,11 @@ async def investigate(store: Store, job: dict):
             update("Comprobando la versión final")
             return complete(case, audit, review.receipts, models)
         if number < MAX_ROUNDS:
-            update("Aplicando las correcciones del auditor")
+            update("Revisando los datos del informe")
             fixed = await engine.invoke(cfg, attempt, fix=True, update=update)
             models[f"correccion_{number}"] = fixed.model
             roles.update(fixed.roles)
-    raise Pause(
-        "revision", "La auditoría ha pedido más cambios. Consulta las observaciones antes de reintentar."
-    )
+    raise Pause("revision", "El informe no superó la revisión final. Puedes volver a comprobarlo.")
 
 
 async def process(store: Store, job: dict):

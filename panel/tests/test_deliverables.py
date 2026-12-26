@@ -125,6 +125,9 @@ class DeliverablesTest(unittest.TestCase):
         urls = {link.get_object()["/A"]["/URI"] for page in doc.pages for link in page.get("/Annots", [])}
         self.assertIn(URL_MONCLOA, urls)
         self.assertIn("FALSO", content)
+        self.assertLess(content.index("Es un bulo"), content.index("Afirmaciones y pruebas"))
+        self.assertNotIn("ronda", content.lower())
+        self.assertNotIn("rondas", self.client.get(self.base).json()["report"])
         self.assertIn("artículo 1", content)
         self.assertIn("No figura ninguna prestación", content)
         for secret in (

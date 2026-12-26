@@ -18,6 +18,12 @@ from .store import Conflict
 
 FONTS = Path(reportlab.__file__).parent / "fonts"
 INK, GREEN, MUTED = "#122e30", "#09695b", "#466562"
+CONCLUSIONS = {
+    "FALSO": "Es un bulo",
+    "VERDADERO": "Es verdad",
+    "CONTEXTO": "Necesita contexto",
+    "ALERTA": "Hay motivos para dudar",
+}
 TONES = {
     "FALSO": ("#a82e23", "#ffe4da"),
     "VERDADERO": ("#046454", "#d4f4e3"),
@@ -142,10 +148,10 @@ def card(report: dict, source: str) -> bytes:
     label(170, 80, "Bulonator", 45, True)
     label(1008, 88, "/".join(reversed(report["fecha"].split("-"))), 32, False, MUTED, "rt")
     draw.line((72, 174, 1008, 174), fill="#cbdbd3", width=3)
-    tag = round(_font(38, True).getlength(verdict)) + 63
-    label(72, 241, "Mensaje", 30, False, MUTED)
-    draw.rounded_rectangle((222, 214, 222 + tag, 292), radius=22, fill=tint)
-    label(253, 239, verdict, 38, True, accent)
+    conclusion = CONCLUSIONS[verdict]
+    tag = round(_font(38, True).getlength(conclusion)) + 63
+    draw.rounded_rectangle((72, 214, 72 + tag, 292), radius=22, fill=tint)
+    label(103, 239, conclusion, 38, True, accent)
     label(1008, 241, "Confianza " + report["confianza"].lower(), 30, False, MUTED, "rt")
     label(72, 342, "LO QUE HEMOS COMPROBADO", 25, True, GREEN)
     y = 400

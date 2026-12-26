@@ -20,7 +20,7 @@ from reportlab.platypus import (
     Spacer,
 )
 
-from .artwork import FONTS, GREEN, INK, MUTED, TONES, clean
+from .artwork import CONCLUSIONS, FONTS, GREEN, INK, MUTED, TONES, clean
 from .editorial import exact_url
 
 pdfmetrics.registerFont(TTFont("BuloRegular", str(FONTS / "Vera.ttf")))
@@ -117,21 +117,14 @@ def pdf(report: dict, evidence: dict) -> bytes:
         canvas.drawRightString(width - 55, 33, f"Pág. {doc.page}")
         canvas.restoreState()
 
-    rounds = report["rondas"]
     story = [
-        paragraph(f"Veredicto sobre el mensaje   /   {verdict}", 11, bold=True, color=TONES[verdict][0]),
-        paragraph(clean(report["titular"]), 21, bold=True, gap=12),
-        paragraph(
-            f"Confianza {report['confianza'].lower()}   ·   "
-            + ("Una ronda de auditoría" if rounds == 1 else f"{rounds} rondas de auditoría"),
-            10,
-            color=MUTED,
-            gap=15,
-        ),
-        paragraph(clean(report["resumen"]), 11, gap=13),
+        paragraph(CONCLUSIONS[verdict], 24, bold=True, color=TONES[verdict][0]),
+        paragraph(clean(report["titular"]), 16, bold=True, gap=10),
+        paragraph(clean(report["resumen"]), 11, gap=10),
+        paragraph(f"{verdict}   ·   Confianza {report['confianza'].lower()}", 10, color=MUTED, gap=15),
     ]
     if report["limitaciones"]:
-        story.extend(section("Alcance y limitaciones"))
+        story.extend(section("Qué queda por comprobar"))
         for item in report["limitaciones"]:
             story.append(paragraph("•  " + clean(item), 9.5, color=MUTED))
     story.extend(section("Afirmaciones y pruebas", 230))

@@ -77,7 +77,7 @@ export function followup(job, plan) {
     <label for="objection-files">Adjuntar pruebas <small>Hasta 4 archivos y 80 MB</small></label>
     <input id="objection-files" type="file" accept="image/*,video/*,audio/*,application/pdf,.opus,.ogg,.m4a,.heic,.webm,.mov" multiple>
     <p class="small space">Se abrirá un nuevo caso privado con un extracto del anterior y sus fuentes.
-    Tendrá su propia auditoría y consumirá cuota de Claude ${esc(plan)}. Borra nombres y teléfonos antes de enviar.</p>`,
+    Se revisará por separado y consumirá cuota de Claude ${esc(plan)}. Borra nombres y teléfonos antes de enviar.</p>`,
     "Comprobar respuesta",async () => {
       const payload = new FormData()
       const text = $("#objection").value.trim()

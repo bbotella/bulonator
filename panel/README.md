@@ -14,10 +14,16 @@ La revisión humana antes de reenviar sigue siendo necesaria.
 3. **Consultar la bandeja.** El estado refleja lo que está haciendo el trabajador. Si falta
    material, puedes completar el mensaje original, aportar una transcripción o añadir contexto.
    Para cambiar los adjuntos, abre otro caso con «Cambiar archivos».
-4. **Leer y decidir.** Examina la conclusión, las limitaciones y las fuentes. «Copiar respuesta»
-   copia el texto auditado. «Enviar por…» abre la hoja del dispositivo cuando está disponible.
+4. **Leer y decidir.** La primera frase explica el veredicto. Si faltan pruebas, el panel lo indica.
+   Toca los números del resumen para abrir las fuentes comprobadas. «Ver pruebas y fuentes» muestra
+   las citas disponibles. En «Leer el informe completo» encontrarás todos los detalles.
+   «Copiar respuesta» copia el texto revisado. «Enviar por…» abre la hoja del dispositivo cuando está disponible.
    «Compartir» da acceso a una copia dentro del propio panel. Revisa antes si el informe cita
    información privada. «Retirar acceso» impide futuras consultas de esa copia.
+
+Si el borrador no supera la revisión, verás «Sin veredicto» y el motivo. El borrador no se puede
+compartir. «Volver a comprobar» ofrece repetir la verificación con tu cuota y conserva los intentos
+anteriores. Las notas del revisor se guardan en «Detalles técnicos», solo para ti.
 
 ### Trabajar con un informe
 
@@ -166,6 +172,8 @@ del flujo al validarlo. El flujo solo incorpora las acciones y la URL fija del p
 .venv/bin/python -B -m unittest discover -s tests
 .venv/bin/ruff check bulonator_panel tests despliegue
 .venv/bin/ruff format --check bulonator_panel tests despliegue
+# Para probar la presentación con Node.js 22.7 o posterior
+node --test tests/reports.test.mjs
 ```
 
 Las pruebas simulan las respuestas de Claude y las identidades de la web. Para las de vídeo

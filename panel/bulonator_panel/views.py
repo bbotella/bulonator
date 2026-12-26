@@ -10,7 +10,7 @@ from bulonator.nucleo.documentos import sin_comentarios
 from markdown_it import MarkdownIt
 
 from .config import DAY
-from .editorial import fingerprint, read
+from .editorial import MAX_ROUNDS, fingerprint, read
 from .evidence import audited_evidence, rank_proofs
 from .network import check_url
 from .payload import read_json
@@ -66,7 +66,6 @@ def publication(result: dict, case: Path) -> dict:
     public["informe"] = render(read(case, "informe.md"), links=opened)
     if public["compartible"]:
         public["respuesta"] = result["publicaciones"]["mensajeria"]
-    public["rondas"] = result["auditoria"]["rondas"]
     return public
 
 
@@ -135,6 +134,17 @@ def preview(store: Store, key: str, number: int, label: str) -> bytes:
     return data
 
 
+def _review_reason(attempt: Path) -> str:
+    """Explica un cierre sin informe sin publicar una conclusión del borrador."""
+    try:
+        decision = read_json(attempt / f"auditoria-{MAX_ROUNDS}" / "dictamen.json")
+        if decision["ronda"] == MAX_ROUNDS and decision["borrador"] == fingerprint(attempt / "trabajo"):
+            return {"CAMBIOS": "correction", "VETO": "rejected"}.get(decision["dictamen"], "")
+    except (OSError, KeyError, TypeError, ValueError):
+        pass
+    return ""
+
+
 def detail(store: Store, key: str, number: int | None):
     job = store.get(key, history=True)
     number = number if number is not None else job["attempt"]
@@ -164,6 +174,9 @@ def detail(store: Store, key: str, number: int | None):
                 }
                 for m in capture.get("media", [])
             ]
+        state = next((h["state"] for h in job["history"] if h["number"] == number), None)
+        if state == "revision":
+            job["review_reason"] = _review_reason(attempt)
         if (case / "03-auditoria.md").is_file():
             job["audit"] = render(read(case, "03-auditoria.md"))
         job["evidence"] = {}
