@@ -8,7 +8,8 @@ on:
 jobs:
   nucleo:
     name: Núcleo y plugin (Python ${{ matrix.python }})
-    runs-on: ubuntu-latest
+    # setup-python ofrece Python 3.9 para Ubuntu 24.04, pero no para 26.04.
+    runs-on: ${{ matrix.python == '3.9' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     strategy:
       matrix:
         python: ["3.9", "3.12"]
