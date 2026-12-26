@@ -7,13 +7,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from helpers import approve, draft, new_store, submit
+from helpers import approve, draft, finished, new_store, submit
 
 from bulonator_panel.config import PROJECT, Settings
 from bulonator_panel.editorial import complete
-from bulonator_panel.payload import make_input, read_json
+from bulonator_panel.evidence import previous_report
+from bulonator_panel.payload import make_input, read_json, write_json
 from bulonator_panel.remote import Link, ssh
-from bulonator_panel.views import verified
+from bulonator_panel.views import current_report, detail, verified
 from bulonator_panel.wire import MAX_LINE, VERSION, archive, validate
 
 
@@ -67,6 +68,31 @@ class Exchange(unittest.IsolatedAsyncioTestCase):
         answer = verified(self.store, self.store.get(key), 1)
         self.assertTrue(answer["respuesta"])
         self.assertFalse(list(self.cfg.data.glob(".trabajo-*")))
+
+    async def test_followup_crosses_channel_without_private_input(self):
+        parent, _ = finished(self.store, text="Material anterior privado")
+        payload = make_input("Objeto la conclusión", "", "", [])
+        payload["previous"] = previous_report(*current_report(self.store, parent, 1))
+        with tempfile.TemporaryDirectory(dir=self.store.cfg.data) as folder:
+            key = self.store.submit(secrets.token_hex(16), payload, Path(folder), parent=(parent, 1))
+
+        async def run(link, job):
+            self.assertEqual(job["input"], payload)
+            self.assertNotIn("Material anterior privado", str(job["input"]))
+            case = draft(link.attempt_dir(job), job["input"])
+            cap = read_json(case / "captura.json")
+            cap["verificacion_anterior"] = job["input"]["previous"]
+            write_json(case / "captura.json", cap)
+            audit, ids = approve(case)
+            complete(case, audit, ids, {})
+            link.finish(job, "listo")
+
+        with patch("bulonator_panel.remote.process", run):
+            self.assertTrue(await self.link.cycle())
+        result = detail(self.store, key, None)
+        self.assertEqual(result["state"], "listo")
+        self.assertEqual(result["thread"]["parent"]["id"], parent)
+        self.assertTrue(result["evidence"])
 
     async def test_transport_refuses_mismatched_results(self):
         async def run(link, job):

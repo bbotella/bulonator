@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import hashlib
+import re
 from pathlib import Path
 
 from bulonator.nucleo.documentos import sin_comentarios
 from markdown_it import MarkdownIt
 
+from .config import DAY
 from .editorial import fingerprint, read
+from .evidence import audited_evidence
 from .network import check_url
 from .payload import read_json
-from .store import Conflict, Store
+from .store import Conflict, Store, now
 
 
 def render(markdown: str, links=()) -> str:
@@ -66,7 +70,7 @@ def publication(result: dict, case: Path) -> dict:
     return public
 
 
-def verified(store: Store, job: dict, number: int):
+def verified(store: Store, job: dict, number: int, *, evidence: dict | None = None):
     result = store.report(job["id"], number)
     if not result:
         return None
@@ -81,9 +85,52 @@ def verified(store: Store, job: dict, number: int):
             or data != {k: v for k, v in result.items() if k not in ("aperturas", "compartible")}
         ):
             raise ValueError()
+        if evidence is not None:
+            evidence.update(audited_evidence(case, result, current))
         return publication(result, case)
     except (OSError, KeyError, TypeError, ValueError):
         raise Conflict("Los documentos han cambiado o faltan. La entrega está bloqueada.") from None
+
+
+def current_report(store: Store, key: str, number: int) -> tuple[dict, dict]:
+    job = store.get(key)
+    if job["state"] != "listo" or job["attempt"] != number:
+        raise Conflict("Abre el último informe aprobado del caso.")
+    evidence = {}
+    report = verified(store, job, number, evidence=evidence)
+    if not report:
+        raise Conflict("Falta el informe aprobado.")
+    return report, evidence
+
+
+def _previews(case: Path, job: dict, capture: dict) -> dict:
+    if job["media_expired"] or job["created"] + 7 * DAY <= now():
+        return {}
+    ids = {"web": capture.get("vista_web")}
+    ids.update({m["id"]: m.get("vista") for m in capture.get("media", []) if m.get("id")})
+    return {
+        label: digest
+        for label, digest in ids.items()
+        if digest and re.fullmatch(r"web|M[1-4]", label) and (case / "media" / f"vista-{label}.jpg").is_file()
+    }
+
+
+def preview(store: Store, key: str, number: int, label: str) -> bytes:
+    job = store.get(key)
+    if not verified(store, job, number):
+        raise KeyError(key)
+    case = store.attempt_dir({**job, "attempt": number}) / "trabajo"
+    digest = _previews(case, job, read_json(case / "captura.json"))[label]
+    path = case / "media" / f"vista-{label}.jpg"
+    with path.open("rb") as file:
+        data = file.read(2 * 1024 * 1024 + 1)
+    if (
+        len(data) > 2 * 1024 * 1024
+        or not data.startswith(b"\xff\xd8\xff")
+        or hashlib.sha256(data).hexdigest() != digest
+    ):
+        raise Conflict("La vista previa ha cambiado.")
+    return data
 
 
 def detail(store: Store, key: str, number: int | None):
@@ -92,6 +139,7 @@ def detail(store: Store, key: str, number: int | None):
     if number != job["attempt"] and not any(h["number"] == number for h in job["history"]):
         raise KeyError(key)
     job["viewing"] = number
+    job["thread"] = store.thread(key, number)
     if number:
         attempt = store.attempt_dir({**job, "attempt": number})
         case = attempt / "trabajo"
@@ -116,8 +164,10 @@ def detail(store: Store, key: str, number: int | None):
             ]
         if (case / "03-auditoria.md").is_file():
             job["audit"] = render(read(case, "03-auditoria.md"))
-        job["report"] = verified(store, job, number)
+        job["evidence"] = {}
+        job["report"] = verified(store, job, number, evidence=job["evidence"])
         if job["report"]:
             job["proofs"] = store.report(key, number)["aperturas"]
+            job["previews"] = list(_previews(case, job, read_json(case / "captura.json")))
     job["shared"] = next((r["id"] for r in store.shares(True) if r["case_id"] == key), None)
     return job

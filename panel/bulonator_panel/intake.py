@@ -257,13 +257,19 @@ def _link(url: str, case: Path, browsers: Path):
                         media.append(Path(pic["archivo"]))
                     except (ValueError, HttpError):
                         pass
-        if not media and len(data.get("texto") or "") < 160:
+        needs_text = not media and len(data.get("texto") or "") < 160
+        web_page = platform not in {"youtube", "video", "instagram", "facebook", "tiktok"}
+        if needs_text or (web_page and browsers.is_dir() and not urlsplit_path(url).lower().endswith(".pdf")):
             try:
-                text, final, title = browser_text(url, browsers)
-                if len(text) > len(data.get("texto") or ""):
+                screenshot = case / "media" / "vista-web.jpg"
+                text, final, title = browser_text(url, browsers, screenshot=screenshot)
+                if screenshot.is_file():
+                    data["vista_web"] = sha256_file(screenshot)
+                if needs_text and len(text) > len(data.get("texto") or ""):
                     data.update(texto=text, url_final=final, titulo=title, metodo="Chromium")
             except Exception:  # noqa: BLE001 - la captura opcional conserva el resto del material.
-                data.setdefault("limitacion", "No se pudo ampliar la captura con el navegador.")
+                if needs_text:
+                    data.setdefault("limitacion", "No se pudo ampliar la captura con el navegador.")
     data["plataforma"] = platform
     data["texto"] = (data.get("texto") or "")[:30000]
     return data, media
@@ -290,6 +296,8 @@ def prepare(attempt: Path, voice: Path, browsers: Path):
         "media": [],
         "avisos": [],
     }
+    if incoming.get("previous"):
+        cap["verificacion_anterior"] = incoming["previous"]
     sources = [attempt.parent / "entrada" / item["name"] for item in incoming["files"]]
     if url:
         try:
@@ -318,6 +326,14 @@ def prepare(attempt: Path, voice: Path, browsers: Path):
             raise Pause(
                 "contexto", "No se entiende el audio. Añade una transcripción o un fragmento más claro."
             )
+        original = i <= len(incoming["files"]) or (url and MEDIA_EXT.search(urlsplit_path(url)))
+        if info["imagenes"] and original and i <= 4:
+            # Solo una vista reducida por adjunto pasa a la web, nunca sus metadatos ni el archivo bruto.
+            preview = case / "media" / f"vista-M{i}.jpg"
+            with Image.open(case / info["imagenes"][0]) as img:
+                img.thumbnail((1280, 1280))
+                img.convert("RGB").save(preview, format="JPEG", quality=82)
+            info["vista"] = sha256_file(preview)
         cap["media"].append(info)
     if not (cap.get("texto") or cap["mensaje"] or cap["media"]):
         raise Pause("contexto", "No hay suficiente material. Pega el mensaje original o adjunta una captura.")

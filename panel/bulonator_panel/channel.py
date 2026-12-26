@@ -27,6 +27,7 @@ def validate_delivery(attempt: Path, payload: dict):
     if (
         cap["mensaje"] != payload["text"]
         or cap["contexto"] != payload["context"]
+        or cap.get("verificacion_anterior") != payload.get("previous")
         or cap["recibido"] != payload["received"]
         or cap["entrada"] != (payload["url"] or "Contenido aportado")
     ):

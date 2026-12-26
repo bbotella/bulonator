@@ -41,6 +41,12 @@ CREATE TABLE IF NOT EXISTS attempts (
     state TEXT NOT NULL, version TEXT, report TEXT,
     PRIMARY KEY (case_id, number)
 );
+CREATE TABLE IF NOT EXISTS followups (
+    case_id TEXT PRIMARY KEY REFERENCES cases(id) ON DELETE CASCADE,
+    parent_id TEXT NOT NULL, parent_attempt INTEGER NOT NULL,
+    FOREIGN KEY(parent_id,parent_attempt) REFERENCES attempts(case_id,number) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS replies ON followups(parent_id, parent_attempt);
 CREATE TABLE IF NOT EXISTS prefs (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY, kind TEXT NOT NULL, expires INTEGER NOT NULL
@@ -161,15 +167,31 @@ class Store:
                 (now(),),
             )
 
-    def submit(self, request_id: str, payload: dict, staging: Path) -> str:
+    def submit(
+        self, request_id: str, payload: dict, staging: Path, *, parent: tuple[str, int] | None = None
+    ) -> str:
         """Recibe una carpeta ya validada. Un reenvío del mismo formulario es idempotente."""
         key = secrets.token_hex(16)
         title = payload["text"] or payload["url"] or payload["context"] or payload["kind"]
         title = " ".join(title.split())[:130]
         with self.connect(True) as db:
-            existing = db.execute("SELECT id FROM cases WHERE request_id=?", (request_id,)).fetchone()
+            existing = db.execute(
+                "SELECT c.id,f.parent_id,f.parent_attempt FROM cases c LEFT JOIN followups f "
+                "ON c.id=f.case_id WHERE c.request_id=?",
+                (request_id,),
+            ).fetchone()
             if existing:
+                if existing[1:] != (parent or (None, None)):
+                    raise Conflict("El envío ya pertenece a otro caso.")
                 return existing[0]
+            if (
+                parent
+                and not db.execute(
+                    "SELECT 1 FROM cases WHERE id=? AND attempt=? AND state='listo' AND expires>?",
+                    (*parent, now()),
+                ).fetchone()
+            ):
+                raise Conflict("El caso original ha cambiado. Abre su última versión.")
             if (
                 db.execute("SELECT count(*) FROM cases WHERE state IN ('cola','trabajando')").fetchone()[0]
                 >= MAX_CASES
@@ -190,10 +212,26 @@ class Store:
                     stamp + 30 * DAY,
                 ),
             )
+            if parent:
+                db.execute("INSERT INTO followups VALUES(?,?,?)", (key, *parent))
             target = self.folder(key)
             target.mkdir(mode=0o700)
             staging.rename(target / "entrada")
         return key
+
+    def thread(self, key: str, number: int) -> dict:
+        """La respuesta conserva un extracto. Borrar el original elimina únicamente el vínculo."""
+        with self.connect() as db:
+            parent = db.execute(
+                "SELECT parent_id AS id,parent_attempt AS attempt FROM followups WHERE case_id=?", (key,)
+            ).fetchone()
+            replies = db.execute(
+                "SELECT c.id,c.title,c.state,c.phase,c.created,c.verdict FROM cases c "
+                "JOIN followups f ON f.case_id=c.id WHERE f.parent_id=? AND f.parent_attempt=? "
+                "ORDER BY c.created DESC,c.rowid DESC",
+                (key, number),
+            )
+            return {"parent": dict(parent) if parent else None, "replies": [dict(r) for r in replies]}
 
     def list(self) -> list:
         with self.connect() as db:
@@ -365,7 +403,8 @@ class Store:
                     if path.exists():
                         shutil.rmtree(path)
                     db.execute("DELETE FROM cases WHERE id=?", (row["id"],))
-                elif not row["media_expired"] and row["created"] + 7 * DAY <= stamp:
+                elif row["created"] + 7 * DAY <= stamp:
+                    # Un nuevo intento con una URL puede crear otra captura tras la primera limpieza.
                     for part in [
                         path / "entrada",
                         *path.glob("intento-*/trabajo/media"),
@@ -373,6 +412,8 @@ class Store:
                     ]:
                         if part.exists():
                             shutil.rmtree(part)
+                    if row["media_expired"]:
+                        continue
                     db.execute("UPDATE cases SET media_expired=1 WHERE id=?", (row["id"],))
                     if json.loads(row["input"])["files"]:
                         db.execute(

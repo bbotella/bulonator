@@ -1,5 +1,6 @@
 import {$, esc, api, icon, button, modal, question, toast, copy, validId} from "./ui.js"
 import {compose, prefill} from "./compose.js"
+import {followup, previewCard} from "./followup.js"
 import {jobView, listing, sharedReport, proposalView, pending} from "./reports.js"
 
 let user, job, report, list = [], page = "", timer, generation = 0, signature = "", actionBusy = false
@@ -186,7 +187,7 @@ async function refresh(navigate=false) {
     else if (page === "ajustes") main.innerHTML = settings()
     else if (page === "caso") {
       const current = [job.id,job.viewing,job.state,job.phase,job.detail,job.shared,job.audit?.length,
-        job.extracts?.length,user.pause,user.online,job.report?.titular].join(":")
+        job.extracts?.length,user.pause,user.online,job.report?.titular,JSON.stringify(job.thread),job.previews].join(":")
       if (signature !== current) {
         const open = [...main.querySelectorAll("details[open]")].map(d=>d.id)
         main.innerHTML = jobView(job,user)
@@ -219,6 +220,8 @@ async function act(action, el) {
     await refresh()
   }
   switch (action) {
+    case "poster": if (job?.report) previewCard(job); break
+    case "followup": if (job?.report) followup(job,user.plan); break
     case "reload": location.reload(); break
     case "reply": $("#reply")?.closest("section")?.scrollIntoView({block:"start"}); break
     case "copy": if (report?.respuesta) await copy(report.respuesta); break
@@ -258,7 +261,7 @@ async function act(action, el) {
         "Cancelar caso",()=>post(path+"cancelar"),true)
       break
     case "delete":
-      question("Borrar el caso","Se eliminarán los adjuntos, las pruebas, el informe y el acceso compartido. Esta acción es permanente.",
+      question("Borrar el caso","Se eliminarán los adjuntos, las pruebas, el informe y el acceso compartido. Las respuestas son casos independientes y conservarán su extracto. Esta acción es permanente.",
         "Borrar",async()=>{await api(path+"borrar",{});location.hash="bandeja";toast("Caso eliminado")},true)
       break
     case "publish":

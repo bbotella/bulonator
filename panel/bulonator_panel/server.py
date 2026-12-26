@@ -5,21 +5,26 @@ from __future__ import annotations
 import asyncio
 import re
 import tempfile
+import threading
 from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.datastructures import UploadFile
 
 from .access import COOKIE, OPEN, Cloud, Gate, deny
+from .artwork import card, source_link
 from .config import APP, DAY, MAX_CONTEXT, MAX_FILE, MAX_FILES, MAX_TEXT
+from .evidence import previous_report
 from .payload import identify, make_input
+from .printout import pdf
 from .store import Conflict, Store
-from .views import detail, verified
+from .views import current_report, detail, preview, verified
 
 WEB = APP / "web"
+RENDER = threading.Lock()
 
 
 class Form(BaseModel):
@@ -43,7 +48,7 @@ class Publish(Form):
     attempt: int = Field(ge=1)
 
 
-async def receive(req: Request, store: Store, suggestion=False):
+async def receive(req: Request, store: Store, suggestion=False, *, parent: tuple[str, int] | None = None):
     with tempfile.TemporaryDirectory(dir=store.cfg.data, prefix=".carga-") as work:
         staging = Path(work) / "entrada"
         staging.mkdir(mode=0o700)
@@ -74,8 +79,13 @@ async def receive(req: Request, store: Store, suggestion=False):
             if not re.fullmatch(r"[a-z0-9-]{24,64}", request_id):
                 raise ValueError("Identificador de envío no válido.")
             payload = make_input(form.get("text", ""), form.get("url", ""), form.get("context", ""), files)
-        op = store.suggest if suggestion else store.submit
-        key = await asyncio.to_thread(op, request_id, payload, staging)
+        if parent:
+            report, evidence = await asyncio.to_thread(current_report, store, *parent)
+            payload["previous"] = previous_report(report, evidence)
+        if suggestion:
+            key = await asyncio.to_thread(store.suggest, request_id, payload, staging)
+        else:
+            key = await asyncio.to_thread(store.submit, request_id, payload, staging, parent=parent)
         return {"id": key}
 
 
@@ -186,6 +196,32 @@ def application(store: Store, *, relay=False, cloud=None, hub=False):
     @app.get("/panel/casos/{key}")
     def job(key: str, attempt: int | None = None):
         return detail(store, key, attempt)
+
+    @app.get("/panel/casos/{key}/exportar/{name}")
+    def export(key: str, attempt: int, name: str):
+        if name not in ("tarjeta.png", "informe.pdf"):
+            raise KeyError(name)
+        # ReportLab comparte el registro de fuentes. Acotar también la memoria de renderizado.
+        with RENDER:
+            report, evidence = current_report(store, key, attempt)
+            url = source_link(report, evidence)
+            if name == "tarjeta.png":
+                data, kind = card(report, url), "image/png"
+            else:
+                data, kind = pdf(report, evidence), "application/pdf"
+        return Response(
+            data,
+            media_type=kind,
+            headers={"Content-Disposition": f'attachment; filename="bulonator-{name}"'},
+        )
+
+    @app.get("/panel/casos/{key}/vista/{label}")
+    def original(key: str, label: str, attempt: int):
+        return Response(preview(store, key, attempt, label), media_type="image/jpeg")
+
+    @app.post("/panel/casos/{key}/responder")
+    async def followup(request: Request, key: str, attempt: int):
+        return await receive(request, store, parent=(key, attempt))
 
     @app.post("/panel/casos/{key}/cancelar")
     def cancel(key: str):

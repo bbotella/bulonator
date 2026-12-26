@@ -88,6 +88,31 @@ class AccessTest(unittest.TestCase):
         self.guest.headers["cf-access-authenticated-user-email"] = OWNER
         self.assertEqual(self.guest.get("/panel/estado").json()["role"], "guest")
 
+    def test_only_owner_can_export_see_originals_and_start_followups(self):
+        key, _ = finished(self.store)
+        path = f"/panel/casos/{key}"
+        for user, code in [(self.home, 401), (self.guest, 403)]:
+            for endpoint in ("exportar/tarjeta.png", "exportar/informe.pdf", "vista/web"):
+                self.assertEqual(user.get(f"{path}/{endpoint}?attempt=1").status_code, code)
+            self.assertEqual(
+                user.post(
+                    path + "/responder?attempt=1", data={"text": "mensaje", "request": secrets.token_hex(16)}
+                ).status_code,
+                code,
+            )
+        self.assertEqual(len(self.store.list()), 1)
+        self.assertEqual(self.owner.get(path + "/exportar/tarjeta.png?attempt=1").status_code, 200)
+        reply = self.owner.post(
+            path + "/responder?attempt=1",
+            data={"text": "Solo el propietario", "request": secrets.token_hex(16)},
+        )
+        self.assertEqual(reply.status_code, 200)
+        sid = self.owner.post(path + "/compartir", json={"attempt": 1}).json()["id"]
+        public = self.guest.get("/panel/compartidos/" + sid)
+        self.assertEqual(public.status_code, 200)
+        for marker in ("Solo el propietario", "evidence", "thread", "previews", "previous", reply.json()["id"]):
+            self.assertNotIn(marker, public.text)
+
     def test_bad_token_fails_closed(self):
         for token in (
             "bad",

@@ -13,12 +13,15 @@ ROOT = PROJECT.parent
 MODULES = (
     "__init__",
     "access",
+    "artwork",
     "channel",
     "config",
     "editorial",
+    "evidence",
     "hub",
     "network",
     "payload",
+    "printout",
     "server",
     "store",
     "views",
@@ -46,6 +49,7 @@ def export(out: Path):
             "app.js",
             "compose.js",
             "reports.js",
+            "followup.js",
             "ui.js",
         )
     ]
@@ -69,8 +73,6 @@ def export(out: Path):
             "yt-dlp",
             "--prune",
             "pywhispercpp",
-            "--prune",
-            "pillow",
             "--format",
             "requirements.txt",
         ],

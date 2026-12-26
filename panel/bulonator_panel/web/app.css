@@ -114,6 +114,21 @@ main:focus{outline:none}.columns{display:grid;grid-template-columns: minmax(0,1.
 .report h1{margin-top:16px}.report p{font-size:17px}.report .meta{font-size:14px}
 .answer{border:1px solid #c1e0d2;background:#f3fcf7}.answer h2{color:var(--deep);font-size:18px;display:flex;align-items:center;gap:9px}
 .answer .literal{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:17px;line-height:1.62}
+.exports{margin-top:9px}.conversation{margin:14px 0 22px}.conversation button{color:var(--deep);border-color:#b6d2c8}
+.poster{display:block;width:100%;max-height:53dvh;object-fit:contain}
+.previous{background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:16px 18px;font-size:15px}
+.previous small,.previous strong{display:block}.previous strong{margin-top:6px;color:var(--ink)}
+.previous p{margin:9px 0}.previous summary{margin-top:12px;cursor:pointer;font-weight:600}
+.previous details p{color:var(--muted)}
+.claim summary small{display:block;margin-bottom:6px;font-size:13px;color:var(--muted)}
+.trace{display:flex;align-items:center;gap:7px;color:var(--green);font-size:14px;margin-top:12px}
+.trace svg{width:17px;height:17px}
+.claim .proof{font-size:15px;line-height:1.55}.proof+.proof{border-top:1px solid var(--line);margin-top:18px;padding-top:16px}
+.proof blockquote{margin:14px 0;padding:14px 18px;border-left:3px solid var(--green);border-radius:0 10px 10px 0;
+  background:var(--soft);font-size:16px;line-height:1.6}
+.proof .source{padding:0;border-bottom:0}.proof b{display:block;margin:4px 0;font-size:14px}.proof>small{display:block;margin-top:13px}
+.originals img{display:block;max-width:100%;height:auto;border-radius:10px;border:1px solid var(--line)}
+.originals figure+figure{margin-top:14px}
 .sources{padding:0 24px}.source{text-decoration:none;display:flex;align-items:center;gap:14px;padding:17px 0;color:var(--ink);border-bottom:1px solid var(--line)}
 .source:last-child{border-bottom:0}.source:hover b{text-decoration:underline;color:var(--green)}.source b{display:block;font-size:15px;line-height:1.45}
 .source small{display:block;margin-top:4px}.num{flex:none;color:var(--green);font-size:14px;font-weight:660;min-width:24px}.source svg{color:var(--green);width:17px}
@@ -121,6 +136,10 @@ main:focus{outline:none}.columns{display:grid;grid-template-columns: minmax(0,1.
 .fold{padding:0 22px}.fold summary{display:flex;align-items:center;justify-content:space-between;list-style:none;padding:19px 0;gap:12px;cursor:pointer;font-weight:640}
 .fold summary::-webkit-details-marker{display:none}.fold summary:after{content:"";width:8px;height:8px;transform:rotate(45deg);border-bottom:1.6px solid;border-right:1.6px solid;color:var(--muted);margin:0 5px 4px 0;flex:none}
 .fold[open] summary:after{transform:rotate(225deg);margin:5px 5px 0 0}.fold>div{border-top:1px solid var(--line);padding:17px 0 22px}
+.claim .other-proofs{border-top:1px solid var(--line);margin-top:17px}
+.claim .other-proofs summary{padding:14px 0 0;font-size:14px;color:var(--green)}
+.claim[open] .other-proofs:not([open]) summary:after{transform:rotate(45deg);margin:0 5px 4px 0}
+.other-proofs[open] summary{margin-bottom:20px}
 .prose{font-size:15px;line-height:1.65;overflow-x:auto;overflow-wrap:anywhere}
 .prose h1{font-size:23px;margin:12px 0}.prose h2{font-size:19px;margin:24px 0 10px}.prose h3{margin:20px 0 8px}
 .prose :first-child{margin-top:0}.prose ul,.prose ol{padding-left:22px}
@@ -163,6 +182,10 @@ dialog .line{display:flex;align-items:center;gap:10px}dialog input[type=checkbox
   .fold,.list,.sources{padding:0 18px}.tip{padding-top:19px}.content .title{font-size:25px}#toast{bottom:calc(91px + env(safe-area-inset-bottom))}
 }
 @media(max-width:520px){
+  .conversation button{flex:1}.answer .actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .answer .actions>*{height:100%;padding:10px 6px;font-size:13px;gap:6px;min-height:48px}
+  .answer .actions>:only-child{grid-column:1/-1}.answer .actions svg{width:16px;height:16px}
+  .claim .proof{font-size:14px}.proof blockquote{font-size:15px}
   .shell{width:calc(100% - 30px)}main{padding-top:23px}.compose{padding:17px}.card{padding:18px}.list,.fold,.sources{padding:0 16px}
   #attach{padding:14px 12px;gap:10px}#attach small{font-size:12px}.editor textarea{padding:12px 12px 4px}.note-input{margin:18px 0}
   .editor textarea{min-height:98px}.tools{padding:8px;gap:6px}.tools button{font-size:13px;gap:6px;padding:8px}
@@ -186,5 +209,9 @@ dialog .line{display:flex;align-items:center;gap:10px}dialog input[type=checkbox
   .note-input{margin:16px 0}.note-input textarea{min-height:60px;padding-block:9px}
   .privacy{margin-bottom:13px}.formhint{margin-top:9px}
 }
-@media(max-width:520px){#attach small{font-size:12px}#attach{padding-inline:11px;gap:8px}.editor textarea{height:97px}}
+@media(max-width:520px){
+  .conversation button{flex:1}.answer .actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .answer .actions>*{height:100%;padding:10px 6px;font-size:13px;gap:6px;min-height:48px}
+  .answer .actions>:only-child{grid-column:1/-1}.answer .actions svg{width:16px;height:16px}
+  .claim .proof{font-size:14px}.proof blockquote{font-size:15px}#attach small{font-size:12px}#attach{padding-inline:11px;gap:8px}.editor textarea{height:97px}}
 @media print{body{background:white}nav,.top,.actions,.back,.privacy,.button,button,#alert,#toast{display:none!important}.card{box-shadow:none;border:0;padding:10px 0}.shell{width:100%}.fold:not([open]){display:none}.sources{break-inside:avoid}}

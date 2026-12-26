@@ -21,6 +21,7 @@ OPEN = (
     "/app.js",
     "/ui.js",
     "/reports.js",
+    "/followup.js",
     "/compose.js",
     "/app.css",
     "/icon.svg",
@@ -136,7 +137,9 @@ class Gate:
             if size < 0 or "transfer-encoding" in req.headers:
                 return deny("Falta el tamaño de la petición.", 411)
             limit = 32000
-            if path in ("/panel/casos", "/panel/propuestas"):
+            if path in ("/panel/casos", "/panel/propuestas") or re.fullmatch(
+                r"/panel/casos/[a-f0-9]{32}/responder", path
+            ):
                 limit = MAX_INPUT
             elif re.fullmatch(r"/panel/casos/[a-f0-9]{32}/repetir", path):
                 limit = 128 * 1024

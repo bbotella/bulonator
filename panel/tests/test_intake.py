@@ -90,6 +90,23 @@ class IntakeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             identify(b"Archivo de texto sin cabecera de imagen")
 
+    def test_browser_preview_does_not_replace_the_original_text(self):
+        def browser(url, browsers, *, screenshot):
+            Image.new("RGB", (48, 32), "navy").save(screenshot)
+            return "Cambio de texto. " * 80, url, "Otro título"
+
+        text = "El texto que estaba en la página. " * 20
+        with (
+            patch("bulonator_panel.intake.check_url"),
+            patch("bulonator_panel.intake.nucleo.capturar", return_value={"texto": text}),
+            patch("bulonator_panel.intake.browser_text", side_effect=browser),
+        ):
+            case = self.root / "trabajo"
+            (case / "media").mkdir(parents=True)
+            data, _ = intake._link("https://example.org", case, self.root)
+        self.assertEqual(data["texto"], text)
+        self.assertEqual(data["vista_web"], intake.sha256_file(case / "media/vista-web.jpg"))
+
     def test_sanitized_image_and_corrupt_attachment(self):
         source = self.files / "m1.jpg"
         image = Image.new("RGB", (2400, 1200), "red")
@@ -99,6 +116,11 @@ class IntakeTest(unittest.TestCase):
         cap = self.prepare("Un meme")
         self.assertNotIn("Dato privado", str(cap))
         case = self.root / "intento-1/trabajo"
+        preview = case / "media/vista-M1.jpg"
+        self.assertEqual(intake.sha256_file(preview), cap["media"][0]["vista"])
+        with Image.open(preview) as pic:
+            self.assertLessEqual(max(pic.size), 1280)
+            self.assertFalse(pic.getexif())
         view = next(iter(bridge.pictures(case).values()))
         with Image.open(view) as pic:
             self.assertLessEqual(max(pic.size), 2100)

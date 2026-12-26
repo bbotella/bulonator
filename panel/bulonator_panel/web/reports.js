@@ -1,3 +1,4 @@
+import {exportsFor} from "./followup.js"
 import {esc, icon, kindIcon, date, day, button, size, fold, empty} from "./ui.js"
 
 const labels = {
@@ -44,7 +45,69 @@ function sources(items) {
     ${rows.length > 3 ? fold("remaining","Ver las otras "+(rows.length-3)+" fuentes",rows.slice(3).join("")) : ""}`
 }
 
-function report(r, old=false) {
+function proof(ev) {
+  const host = new URL(ev.url).hostname.replace(/^www\./,"")
+  return `<article class="proof">
+    <a class="source" href="${esc(ev.enlace)}" target="_blank" rel="noopener noreferrer nofollow">
+      <span class="grow"><b>${esc(host)}</b><small>${esc(ev.ubicacion || "Abrir fuente original")}</small></span>${icon("open")}
+    </a>
+    <blockquote>«${esc(ev.cita)}»</blockquote>
+    ${ev.demuestra ? `<p><b>Qué demuestra</b> ${esc(clean(ev.demuestra))}</p>` : ""}
+    ${ev.limite ? `<p><b>Qué no demuestra</b> ${esc(clean(ev.limite))}</p>` : ""}
+    <small>Fuente reabierta el ${esc(new Date(ev.fecha).toLocaleDateString("es-ES"))}</small>
+  </article>`
+}
+
+function claimView(job) {
+  const items = [...job.report.afirmaciones,...job.report.multimedia]
+  if (!items.length) return ""
+  const cards = items.map((item,i) => {
+    const seen = new Set()
+    const matches = (item.evidencias || []).map(id=>job.evidence?.[id]).filter(ev=>{
+      if (!ev?.url) return false
+      const key = ev.url + "\n" + ev.cita
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    const more = matches.length - 1
+    const details = matches.length ? proof(matches[0]) + (more > 0 ?
+      `<details class="other-proofs" id="more-${i}"><summary>${more===1 ? "Ver otra prueba" : "Ver "+more+" pruebas más"}</summary>
+        ${matches.slice(1).map(proof).join("")}</details>` : "") :
+      `<p class="small">No consta una cita pública reproducible para esta afirmación. Consulta el informe completo y sus límites.</p>`
+    return `<details class="card fold claim" id="claim-${i}"><summary><span>
+      <small>${esc(item.id)} · ${esc(item.valoracion || item.veredicto || item.calificacion || "Sin calificación")}</small>
+      ${esc(clean(item.texto || item.descripcion))}<span class="trace">${icon("search")}¿Dónde está la prueba?</span>
+      </span></summary><div>${details}</div></details>`
+  })
+  const previews = (job.previews || []).map(id=>{
+    const alt = id==="web" ? "Captura de la página recibida" :
+      (job.extracts?.find(m=>m.id===id)?.tipo==="Vídeo" ? "Fotograma" : "Imagen recibida") + " · " + id
+    return `<figure><img loading="lazy" src="/panel/casos/${job.id}/vista/${esc(id)}?attempt=${job.viewing}" alt="${esc(alt)}">
+      <figcaption class="small">${esc(alt)}</figcaption></figure>`
+  })
+  const original = previews.length ? fold("visual","Ver captura original",
+    `<p class="small gap">Solo tú ves estas vistas previas durante siete días. Muestran lo recibido y pueden estar incompletas.</p>
+    <div class="originals">${previews.join("")}</div>`) : ""
+  return `<h2 class="section-title">Afirmaciones y pruebas</h2>${cards.join("")}${original}`
+}
+
+function previous(job) {
+  const prior = job.input.previous
+  if (!prior) return ""
+  const parent = job.thread?.parent
+  return `<aside class="card previous">
+    <div class="row between wrap"><b>Informe anterior</b>${badge(prior.calificacion)}</div>
+    <p>${esc(clean(prior.titular))}</p>
+    ${parent ? `<a href="#caso/${parent.id}/${parent.attempt}">Ver el informe original</a>` :
+    `<small>El caso original ya no está disponible.</small>`}
+    <details id="prior"><summary>Ver el resumen y la réplica</summary>
+      <p>${esc(clean(prior.resumen))}</p>${textLine("Respuesta recibida",job.input.text)}
+      ${textLine("Nuevo enlace",job.input.url)}</details>
+  </aside>`
+}
+
+function report(r, old=false, job=null) {
   const limits = r.limitaciones?.length ? `<div class="aside"><b>Lo que queda por comprobar</b><ul>
     ${r.limitaciones.map(t => `<li>${esc(clean(t))}</li>`).join("")}</ul></div>` : ""
   const claims = r.afirmaciones.map(a => textLine(a.id + " · " + (a.valoracion || "Sin calificación"),clean(a.texto)))
@@ -53,7 +116,8 @@ function report(r, old=false) {
     <h2>${icon("chat")}Respuesta para WhatsApp</h2>
     <div id="reply" class="literal">${esc(r.respuesta)}</div>
     <div class="actions row">${button("copy","Copiar respuesta","copy","primary")}
-    ${navigator.share ? button("send","Enviar por…","share") : ""}</div></section>` :
+    ${navigator.share ? button("send","Enviar por…","share") : ""}</div>
+    ${job ? exportsFor(job) : ""}</section>` :
     `<div class="card quiet">${old ? "Estás viendo una versión anterior. Vuelve al último intento para copiar la respuesta." :
     "No hay una conclusión verificable que reenviar. Revisa las limitaciones o añade contexto."}</div>`
   return `<section class="card report">
@@ -64,8 +128,9 @@ function report(r, old=false) {
     <p>${esc(clean(r.resumen))}</p>${limits}
     <div class="row small space">${icon("shield")}Verificación con IA · ${r.rondas === 1 ? "Una ronda de auditoría" : r.rondas + " rondas de auditoría"}</div>
   </section>${reply}
+  ${job && !old ? `<div class="row actions conversation">${button("followup","Me han contestado","chat","secondary")}</div>` : ""}
+  ${job ? claimView(job) : claims ? fold("claims","Por afirmación",claims) : ""}
   ${sources(r.fuentes)}
-  ${claims ? fold("claims","Por afirmación",claims) : ""}
   ${fold("full","Informe completo",`<div class="prose">${r.informe}</div>`)}`
 }
 
@@ -116,10 +181,13 @@ function history(job) {
 
 export function jobView(job, settings) {
   const old = job.viewing !== job.attempt
-  let body = ""
+  let body = previous(job)
   if (old) body += `<div class="notebox warn">Intento ${job.viewing}. <a href="#caso/${job.id}">Volver al caso actual</a></div>`
-  body += job.report && (old || job.state === "listo") ? report(job.report,old) :
+  body += job.report && (old || job.state === "listo") ? report(job.report,old,job) :
     old ? empty("time","Sin informe entregable","Este intento no produjo un informe aprobado.") : status(job,settings)
+  if (job.thread?.replies?.length) {
+    body += `<h2 class="section-title">Respuestas a este informe</h2>${listing(job.thread.replies)}`
+  }
   if (job.state === "listo" && settings.guest && !old) {
     body += `<div class="card"><h3>${job.shared ? "Compartido en el panel" : "Solo tú puedes ver este caso"}</h3>
       <p class="small space">${job.shared ? "La cuenta invitada puede consultar este informe." :

@@ -19,6 +19,32 @@ La revisión humana antes de reenviar sigue siendo necesaria.
    «Compartir» da acceso a una copia dentro del propio panel. Revisa antes si el informe cita
    información privada. «Retirar acceso» impide futuras consultas de esa copia.
 
+### Trabajar con un informe
+
+- **¿Dónde está la prueba?** Despliega la afirmación para ver la cita en el idioma de la
+  fuente, su ubicación, qué demuestra y sus límites. Se comprueba el recibo de la última
+  auditoría aprobada y se extrae el texto del documento reabierto. Una frase del propio
+  mensaje nunca cuenta como corroboración. Cuando hay una página de PDF o un minuto de
+  un archivo multimedia explícitos, el enlace lleva esa referencia. El visor puede ignorarla.
+  Los casos nuevos pueden mostrar una vista privada de la página, imagen o primer fotograma.
+  Las capturas son parciales, no siempre están disponibles y caducan a los siete días.
+- **Crear imagen** prepara un PNG vertical con el veredicto, la conclusión, el contexto,
+  la fecha y una fuente comprobada. El QR apunta a esa fuente si la URL cabe en la tarjeta.
+  Puedes guardar la imagen y, si el dispositivo lo admite, enviarla directamente.
+  **Descargar PDF** incluye el resumen, los límites, las citas y enlaces a las fuentes.
+  Solo están disponibles para la última versión aprobada con una respuesta verificable.
+  No se insertan los adjuntos, el formulario ni enlaces al caso. Revisa el contenido antes
+  de reenviarlo. Retirar el acceso al panel no revoca los archivos descargados.
+- **Me han contestado** permite pegar una objeción o aportar un enlace o adjunto.
+  Al confirmar, comienza un caso privado independiente con un extracto del informe y hasta
+  seis fuentes anteriores. Consume cuota de la suscripción del titular. Las fuentes que se
+  reutilicen deben volver a abrirse y la conclusión puede cambiar. El original y la réplica
+  quedan enlazados. Al borrar uno, el otro conserva su contenido y su propia fecha de caducidad.
+  El extracto se conserva en la réplica. Compartir un informe no comparte la conversación.
+
+Las descargas, las pruebas desplegables y las réplicas están disponibles en la vista del titular.
+La lectura de pruebas y la creación de archivos se ejecutan sin iniciar Claude.
+
 | Acceso | Permisos |
 |---|---|
 | Mac del titular en `http://127.0.0.1:8000` | Casos, propuestas, informes, vinculación y confirmación de los créditos |
@@ -37,7 +63,7 @@ en la web HTTPS de la red privada. Dura cinco minutos y se bloquea tras cinco fa
 
 ## Qué se conserva y dónde
 
-- El **servidor** guarda SQLite y los archivos en disco local fuera de Git. Los adjuntos y las
+- El **servidor** guarda SQLite y los archivos en disco local fuera de Git. Los adjuntos, las vistas previas y las
   propuestas caducan a los siete días. Los textos, transcripciones, informes, auditorías y
   evidencias se conservan hasta los treinta días del caso. La limpieza se ejecuta al arrancar
   y cada media hora. Se puede borrar antes desde la web. Reintentar retira la copia compartida.

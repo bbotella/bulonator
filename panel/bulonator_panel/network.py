@@ -81,7 +81,7 @@ def guard_connections():
     sys.addaudithook(audit)
 
 
-def browser_text(url: str, browsers: Path) -> tuple[str, str, str]:
+def browser_text(url: str, browsers: Path, *, screenshot: Path | None = None) -> tuple[str, str, str]:
     """Chromium sin perfil. Cada recurso HTTP se adquiere en Python bajo el filtro de red."""
     from playwright.sync_api import TimeoutError as BrowserTimeout
     from playwright.sync_api import sync_playwright
@@ -92,6 +92,9 @@ def browser_text(url: str, browsers: Path) -> tuple[str, str, str]:
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browsers)
     deadline = time.monotonic() + 24
     count, total = 0, 0
+    resources = {"document", "script", "xhr", "fetch", "stylesheet"}
+    if screenshot:
+        resources.add("image")
 
     def serve(route):
         nonlocal count, total
@@ -99,7 +102,7 @@ def browser_text(url: str, browsers: Path) -> tuple[str, str, str]:
         count += 1
         if (
             req.method != "GET"
-            or req.resource_type not in {"document", "script", "xhr", "fetch", "stylesheet"}
+            or req.resource_type not in resources
             or count > 60
             or total > 15_000_000
             or time.monotonic() > deadline
@@ -147,12 +150,23 @@ def browser_text(url: str, browsers: Path) -> tuple[str, str, str]:
             ctx.route_web_socket("**/*", lambda ws: ws.close())
             page = ctx.new_page()
             page.set_default_timeout(12000)
-            page.goto(url, wait_until="domcontentloaded", timeout=25000)
+            response = page.goto(url, wait_until="domcontentloaded", timeout=25000)
             with contextlib.suppress(BrowserTimeout):
                 page.wait_for_load_state("networkidle", timeout=4000)
             final = check_url(page.url, resolve=True)
             content = page.locator("body").inner_text()[:250000].strip()
             title = page.title()
+            if (
+                screenshot
+                and response
+                and response.ok
+                and content
+                and "html" in response.headers.get("content-type", "")
+            ):
+                with contextlib.suppress(BrowserTimeout, OSError):
+                    image = page.screenshot(type="jpeg", quality=78, animations="disabled", timeout=4000)
+                    if len(image) <= 1024 * 1024:
+                        screenshot.write_bytes(image)
         finally:
             browser.close()
     if not content:

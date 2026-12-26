@@ -14,7 +14,7 @@ MAX_LINE = 512 * 1024
 MAX_PACKAGE = 300 * 1024 * 1024
 EXTRA = re.compile(
     r"actividad\.jsonl|trabajo/(?:03-auditoria\.md|resultado\.json|captura\.json|"
-    r"evidencias/(?:busquedas\.jsonl|paginas/(?:indice\.jsonl|p-[a-f0-9]{12}-[a-z]+\.txt)|"
+    r"media/vista-(?:web|M[1-4])\.jpg|evidencias/(?:busquedas\.jsonl|paginas/(?:indice\.jsonl|p-[a-f0-9]{12}-[a-z]+\.txt)|"
     r"docs/[A-Za-z0-9._-]{1,140}\.pdf))|auditoria-[12]/(?:dictamen\.json|[0-9a-f]{32}\.(?:json|txt))"
 )
 
@@ -46,5 +46,7 @@ def validate(entries: dict):
         raise ValueError("Paquete no válido.")
     if any(not accept(k) or type(n) is not int or n < 0 or n > 48 * 1024 * 1024 for k, n in entries.items()):
         raise ValueError("Documento no admitido.")
+    if any(n > 2 * 1024 * 1024 for k, n in entries.items() if k.startswith("trabajo/media/")):
+        raise ValueError("Vista previa demasiado grande.")
     if sum(entries.values()) > MAX_PACKAGE:
         raise ValueError("Las evidencias superan el límite del paquete.")
