@@ -16,7 +16,7 @@ from pypdf import PdfReader
 from bulonator_panel import artwork, intake, wire
 from bulonator_panel.channel import validate_delivery
 from bulonator_panel.editorial import complete
-from bulonator_panel.evidence import _excerpt, _locator
+from bulonator_panel.evidence import _excerpt, _locator, previous_report, rank_proofs
 from bulonator_panel.payload import read_json, write_json
 from bulonator_panel.server import application
 from bulonator_panel.store import Conflict
@@ -62,6 +62,27 @@ class DeliverablesTest(unittest.TestCase):
             _locator("https://example.org/v.mp4", "minuto 02:15"), "https://example.org/v.mp4#t=135"
         )
         self.assertEqual(_locator("https://example.org/v.mp4", "ayer 12:15"), "https://example.org/v.mp4")
+
+    def test_primary_sources_first_and_different_claims_represented(self):
+        report, evidence = current_report(self.store, self.key, 1)
+        original = report["afirmaciones"][0]
+        self.assertEqual(original["evidencias"], ["E-A1-01", "E-A1-02"])
+        self.assertEqual(original["pruebas"], ["E-A1-02", "E-A1-01"])
+        self.assertTrue(evidence["E-A1-02"]["primaria"])
+        self.assertNotIn("pruebas", self.store.report(self.key, 1)["afirmaciones"][0])
+        source = "https://example.org/entrevista"
+        report["fuentes"].append({"url": source, "n": 4, "tipo": "medio"})
+        evidence["E-A1-03"] = {"url": source, "cita": "Inicio de la entrevista", "ubicacion": "pág. 1"}
+        evidence["E-A2-02"] = {**evidence["E-A1-03"], "cita": "Inicio de la entrevista en la radio"}
+        report["afirmaciones"].append(
+            {"id": "A2", "texto": "Otra afirmación", "evidencias": ["E-A1-03", "E-A2-02", "E-A1-01"]}
+        )
+        rank_proofs(report, evidence)
+        self.assertEqual(report["afirmaciones"][1]["pruebas"], ["E-A1-01", "E-A2-02"])
+        # Otra afirmación con una fuente distinta tiene sitio aunque haya muchas para la primera.
+        report["afirmaciones"][1]["pruebas"] = ["E-A2-02"]
+        prev = previous_report(report, evidence)
+        self.assertEqual([s["url"] for s in prev["fuentes"]][:2], [URL_MONCLOA, source])
 
     def test_no_exports_for_unreviewed_or_unverified_material(self):
         report, evidence = current_report(self.store, self.key, 1)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from itertools import zip_longest
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -91,6 +92,35 @@ def audited_evidence(case: Path, result: dict, decision: dict) -> dict:
     return out
 
 
+def rank_proofs(report: dict, evidence: dict) -> None:
+    """Orden de lectura del titular. Conserva todos los ID originales del informe auditado."""
+    sources = {exact_url(s["url"]): s for s in reversed(report["fuentes"])}
+    for entry in evidence.values():
+        source = sources.get(exact_url(entry["url"]), {})
+        entry["n"] = source.get("n")
+        entry["primaria"] = source.get("tipo") in ("primaria-oficial", "primaria-documental")
+    for item in [*report["afirmaciones"], *report["multimedia"]]:
+        own = f"E-{item['id']}-"
+        refs = [ref for ref in dict.fromkeys(item.get("evidencias", [])) if ref in evidence]
+        refs.sort(
+            key=lambda ref: (
+                not evidence[ref]["primaria"],
+                not ref.startswith(own),
+                evidence[ref]["n"] or 10_000,
+            )
+        )
+        # Una misma frase puede aparecer en dos fichas, a veces con una cita más corta.
+        by_source = {}
+        selected = []
+        for ref in refs:
+            ev = evidence[ref]
+            quotes = by_source.setdefault(exact_url(ev["url"]), [])
+            if not any(ev["cita"] in other for other in quotes):
+                selected.append(ref)
+                quotes.append(ev["cita"])
+        item["pruebas"] = selected
+
+
 def previous_report(report: dict, evidence: dict) -> dict:
     """Antecedentes acotados, sin conversación, notas, adjuntos ni IDs privados."""
     previous = {k: report[k] for k in ("fecha", "calificacion", "titular", "resumen")}
@@ -98,12 +128,15 @@ def previous_report(report: dict, evidence: dict) -> dict:
     previous["limites"] = [s[:400] for s in report["limitaciones"][:4]]
     sources = {}
     public = {exact_url(s["url"]) for s in report["fuentes"]}
-    for claim in [*report["afirmaciones"], *report["multimedia"]]:
-        for ref in claim.get("evidencias", []):
+    # Dar cabida a las distintas afirmaciones antes de añadir la segunda fuente de una misma frase.
+    rows = (c["pruebas"] for c in [*report["afirmaciones"], *report["multimedia"]])
+    for column in zip_longest(*rows):
+        for ref in column:
             ev = evidence.get(ref)
             if ev and len(sources) < 6 and len(ev["url"]) <= 2048 and exact_url(ev["url"]) in public:
                 sources.setdefault(
-                    ev["url"], {"url": ev["url"], "cita": ev["cita"], "ubicacion": ev["ubicacion"][:300]}
+                    exact_url(ev["url"]),
+                    {"url": ev["url"], "cita": ev["cita"], "ubicacion": ev["ubicacion"][:300]},
                 )
     previous["fuentes"] = list(sources.values())
     return previous

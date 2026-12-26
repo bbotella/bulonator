@@ -11,7 +11,7 @@ from markdown_it import MarkdownIt
 
 from .config import DAY
 from .editorial import fingerprint, read
-from .evidence import audited_evidence
+from .evidence import audited_evidence, rank_proofs
 from .network import check_url
 from .payload import read_json
 from .store import Conflict, Store, now
@@ -85,9 +85,11 @@ def verified(store: Store, job: dict, number: int, *, evidence: dict | None = No
             or data != {k: v for k, v in result.items() if k not in ("aperturas", "compartible")}
         ):
             raise ValueError()
+        report = publication(result, case)
         if evidence is not None:
             evidence.update(audited_evidence(case, result, current))
-        return publication(result, case)
+            rank_proofs(report, evidence)
+        return report
     except (OSError, KeyError, TypeError, ValueError):
         raise Conflict("Los documentos han cambiado o faltan. La entrega está bloqueada.") from None
 

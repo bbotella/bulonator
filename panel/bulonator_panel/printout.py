@@ -55,8 +55,6 @@ def section(title, minimum=110):
 
 
 def _proofs(report, evidence):
-    numbers = {exact_url(s["url"]): s["n"] for s in reversed(report["fuentes"])}
-    seen = set()
     for claim in [*report["afirmaciones"], *report["multimedia"]]:
         title = claim.get("texto") or claim.get("descripcion") or ""
         rating = claim.get("valoracion") or claim.get("veredicto") or claim.get("calificacion")
@@ -64,19 +62,15 @@ def _proofs(report, evidence):
         yield paragraph(f"{claim['id']}  /  {clean(rating or 'Sin calificación')}", 9, color=GREEN, bold=True)
         yield paragraph(clean(title), 12, bold=True, gap=12)
         found = False
-        for ref in claim.get("evidencias", []):
-            ev = evidence.get(ref)
-            if not ev:
+        for ref in claim["pruebas"]:
+            ev = evidence[ref]
+            if not ev["n"]:
                 continue
             url = exact_url(ev["url"])
-            identity = claim["id"], url, ev["cita"]
-            if identity in seen or url not in numbers:
-                continue
-            seen.add(identity)
             found = True
             host = urlsplit(url).hostname.removeprefix("www.")
             # Se imprime una cita reabierta. No se exportan notas privadas del expediente.
-            label = f"[{numbers[url]}]  {host}"
+            label = f"[{ev['n']}]  {host}"
             block = [
                 paragraph(label, 9.5, bold=True, color=GREEN, link=ev["enlace"], inset=12, gap=5),
                 paragraph("«" + ev["cita"] + "»", 10.5, inset=12, gap=6),

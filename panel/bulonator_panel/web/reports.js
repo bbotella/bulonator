@@ -49,7 +49,7 @@ function proof(ev) {
   const host = new URL(ev.url).hostname.replace(/^www\./,"")
   return `<article class="proof">
     <a class="source" href="${esc(ev.enlace)}" target="_blank" rel="noopener noreferrer nofollow">
-      <span class="grow"><b>${esc(host)}</b><small>${esc(ev.ubicacion || "Abrir fuente original")}</small></span>${icon("open")}
+      <span class="grow"><b>${ev.n ? "["+esc(ev.n)+"] " : ""}${esc(host)}${ev.primaria ? " · Fuente primaria" : ""}</b><small>${esc(ev.ubicacion || "Abrir fuente original")}</small></span>${icon("open")}
     </a>
     <blockquote>«${esc(ev.cita)}»</blockquote>
     ${ev.demuestra ? `<p><b>Qué demuestra</b> ${esc(clean(ev.demuestra))}</p>` : ""}
@@ -62,14 +62,7 @@ function claimView(job) {
   const items = [...job.report.afirmaciones,...job.report.multimedia]
   if (!items.length) return ""
   const cards = items.map((item,i) => {
-    const seen = new Set()
-    const matches = (item.evidencias || []).map(id=>job.evidence?.[id]).filter(ev=>{
-      if (!ev?.url) return false
-      const key = ev.url + "\n" + ev.cita
-      if (seen.has(key)) return false
-      seen.add(key)
-      return true
-    })
+    const matches = (item.pruebas || item.evidencias || []).map(id=>job.evidence?.[id]).filter(ev=>ev?.url)
     const more = matches.length - 1
     const details = matches.length ? proof(matches[0]) + (more > 0 ?
       `<details class="other-proofs" id="more-${i}"><summary>${more===1 ? "Ver otra prueba" : "Ver "+more+" pruebas más"}</summary>
