@@ -62,6 +62,16 @@ test("La revisión incompleta explica el motivo sin enseñar ni difundir el borr
   assert.match(expired,/adjunta los archivos de nuevo/)
 })
 
+test("La explicación de un plazo no copia el borrador ni instrucciones internas", () => {
+  const blocked = {...job,state:"revision",report:null,review_reason:"deadline"}
+  const html = jobView(blocked,settings)
+  assert.match(html,/qué días entraban en el plazo/)
+  assert.doesNotMatch(html,/deadline|data-action="(send|copy|publish)"/)
+  const unknown = jobView({...blocked,review_reason:"<código extraño>"},settings)
+  assert.doesNotMatch(unknown,/código extraño/)
+  assert.match(unknown,/no se completó/)
+})
+
 test("Un intento fallido no hereda el veredicto ni las acciones del actual", () => {
   const html = jobView({...job,attempt:2,history:[
     {number:1,started:1,state:"revision"},{number:2,started:2,state:"listo"}

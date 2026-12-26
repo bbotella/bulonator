@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from itertools import pairwise
 from pathlib import Path
 
 from bulonator.nucleo.documentos import sin_comentarios
@@ -134,12 +135,41 @@ def preview(store: Store, key: str, number: int, label: str) -> bytes:
     return data
 
 
+def _correction_topic(reason: str) -> str:
+    """Solo interpreta el título de la primera corrección obligatoria, nunca el borrador."""
+    topics = {
+        "fecha límite": "deadline",
+        "fecha de corte": "deadline",
+        "fecha": "date",
+        "cifra": "figure",
+        "fuente": "source",
+        "cita textual": "quote",
+        "alcance": "scope",
+    }
+    lines = [line.strip(" \t#*").casefold() for line in reason.splitlines() if line.strip()]
+    for title, item in pairwise(lines):
+        if title.rstrip(":") != "correcciones obligatorias":
+            continue
+        first = re.match(r"^(?:1[.)]|-)\s+\**(.+)", item)
+        if first:
+            heading = re.split(r"[:.(*·—–]", first[1], maxsplit=1)[0].strip()
+            for label, code in topics.items():
+                if heading == label or heading.startswith((label + " de ", label + " del ")):
+                    return code
+        break
+    return "correction"
+
+
 def _review_reason(attempt: Path) -> str:
     """Explica un cierre sin informe sin publicar una conclusión del borrador."""
     try:
         decision = read_json(attempt / f"auditoria-{MAX_ROUNDS}" / "dictamen.json")
         if decision["ronda"] == MAX_ROUNDS and decision["borrador"] == fingerprint(attempt / "trabajo"):
-            return {"CAMBIOS": "correction", "VETO": "rejected"}.get(decision["dictamen"], "")
+            if decision["dictamen"] == "CAMBIOS":
+                reason = decision.get("motivo")
+                return _correction_topic(reason) if isinstance(reason, str) else "correction"
+            if decision["dictamen"] == "VETO":
+                return "rejected"
     except (OSError, KeyError, TypeError, ValueError):
         pass
     return ""

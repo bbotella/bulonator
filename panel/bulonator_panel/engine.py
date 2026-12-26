@@ -109,7 +109,7 @@ class Stream:
             raise Pause("permisos", PERMISSION)
         self.initialized = True
         self.update(
-            "Auditando el informe" if self.audit else "Revisando el material",
+            "Revisando el informe" if self.audit else "Revisando el material",
             f"Bulonator {VERSION} · Claude Code {self.version} · {self.model}",
         )
 
@@ -125,7 +125,7 @@ class Stream:
             phase = {
                 "captura": "Identificando qué se afirma",
                 "verificador": "Contrastando las afirmaciones",
-                "origen": "Rastreando el origen",
+                "origen": "Buscando el origen",
                 "multimedia": "Comprobando el material multimedia",
             }[role]
         elif name == "guardar" and info.get("nombre") in ("informe.md", "publicacion.md"):
@@ -133,7 +133,7 @@ class Stream:
         elif name == "validar" and not self.audit:
             phase = "Comprobando citas y documentos"
         elif name in ("WebSearch", "leer"):
-            phase = "Reabriendo las fuentes" if self.audit else "Contrastando fuentes"
+            phase = "Comprobando de nuevo las fuentes" if self.audit else "Contrastando fuentes"
         if phase and self.phase != phase:
             self.phase = phase
             self.update(phase)

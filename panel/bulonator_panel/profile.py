@@ -65,9 +65,13 @@ explicar, notas del proceso y nombres de ficheros en el titular, el resumen y la
 No presupongas que quien lee ha visto el enlace. La respuesta para WhatsApp debe entenderse sola.
 Antes de terminar comprueba que las tres versiones dicen lo mismo. Distingue las acciones de cada
 persona y las fechas de cada paso. Para cada cifra, comprueba la unidad y qué se contó exactamente.
+En plazos comprueba el primer y el último día válidos con la fuente. «Hasta el día X incluido» y
+«antes del día X» no son equivalentes. Conserva esa precisión al acortar el texto o corregirlo.
 Cuando el original sea el contenido cuestionado y no haya copia archivada, identifica la fuente por
 medio, título y fecha sin reproducir su URL, ni siquiera como texto o entre acentos graves. Conserva
-la dirección en la captura privada. Si el original es la prueba oficial, justifica su uso como tal."""
+la dirección en la captura privada. Aplica la misma regla a las versiones del mensaje que repiten la
+afirmación cuestionada. Si el original es la prueba oficial, justifica su uso como tal. Si una fuente
+no se puede reabrir, busca otra que sustente el dato o explica el límite sin dar ese dato por probado."""
 
 COORDINATOR = (
     """Orquesta la investigación real del caso local. Lee captura.json con consultar y sigue
@@ -118,11 +122,17 @@ explícita. Rechaza el informe anterior como prueba por sí mismo. Comprueba las
 Consulta validar de nuevo.
 Termina con UNA llamada a dictaminar con la tabla de trazabilidad y la justificación completa en motivo.
 El sistema añade tu dictamen a 03-auditoria.md. PALANTE exige la versión actual sin cambios pendientes.
-Si hay algo que modificar, da CAMBIOS o VETO con correcciones precisas. Nunca apruebes por defecto."""
+Si hay algo que modificar, da CAMBIOS o VETO con correcciones precisas. Nunca apruebes por defecto.
+Revisa también tus propuestas de redacción con las fuentes. En un plazo comprueba si el último día
+está incluido. Evita cambiar ese límite al simplificar una frase.
+En CAMBIOS, añade en motivo un apartado «Correcciones obligatorias» con el problema principal en el
+primer punto numerado. Si encaja, empieza ese punto con «Fecha límite», «Fecha», «Cifra», «Fuente»,
+«Cita textual» o «Alcance» seguido de un punto. Explica después qué se debe corregir y por qué."""
 
 FIX = (
     """Corrige el caso. Lee 03-auditoria.md, el resto de documentos y las referencias con consultar.
-Aplica TODOS los cambios de la última ronda, investigando más si hace falta. Conserva los ID y registra
+Resuelve TODOS los problemas de la última ronda, investigando más si hace falta. Verifica las frases
+que propone el revisor con las fuentes antes de usarlas y corrige cualquier error. Conserva los ID y registra
 las nuevas pruebas. Corrige el informe y la respuesta con guardar y exige validar ok. Revisa cada aviso de validar,
 también cuando devuelva ok. Coteja uno a uno los puntos pendientes con las versiones guardadas.
 """

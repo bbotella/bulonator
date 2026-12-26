@@ -21,7 +21,8 @@ La revisión humana antes de reenviar sigue siendo necesaria.
    «Compartir» da acceso a una copia dentro del propio panel. Revisa antes si el informe cita
    información privada. «Retirar acceso» impide futuras consultas de esa copia.
 
-Si el borrador no supera la revisión, verás «Sin veredicto» y el motivo. El borrador no se puede
+Si el borrador no supera la revisión, verás «Sin veredicto». Cuando se conoce el motivo, una frase
+explica si hay que revisar una fecha, una cifra o una fuente, por ejemplo. El borrador no se puede
 compartir. «Volver a comprobar» ofrece repetir la verificación con tu cuota y conserva los intentos
 anteriores. Las notas del revisor se guardan en «Detalles técnicos», solo para ti.
 

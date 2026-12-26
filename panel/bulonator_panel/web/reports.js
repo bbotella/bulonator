@@ -155,11 +155,19 @@ export function sharedReport(r) {
   return `<div class="content">${back("compartidos","Compartidos")}${report(r)}</div>`
 }
 
+const reviewReasons = new Map([
+  ["deadline","El informe no explicaba bien qué días entraban en el plazo. Ese dato puede cambiar la respuesta."],
+  ["date","Hay que corregir una fecha del informe antes de sacar una conclusión."],
+  ["figure","Hay que revisar una cifra del informe. Puede cambiar la conclusión."],
+  ["source","Falta comprobar que una fuente respalda lo que dice el informe."],
+  ["quote","Hay que comprobar una cita del informe con el texto original."],
+  ["scope","El informe no dejaba claro en qué casos se cumple lo que afirma el mensaje."],
+  ["correction","La revisión detectó imprecisiones en el informe. Por eso no hay una respuesta para reenviar."],
+  ["rejected","El informe no superó la revisión final. Es mejor no reenviar la noticia hasta comprobarla."]
+])
+
 function incomplete(job, old) {
-  const reason = job.review_reason === "correction" ?
-    "La revisión detectó imprecisiones en el informe. Por eso no hay una respuesta para reenviar." :
-    job.review_reason === "rejected" ?
-    "El informe no superó la revisión final. Es mejor no reenviar la noticia hasta comprobarla." :
+  const reason = reviewReasons.get(job.review_reason) ||
     "La comprobación no se completó. No hay un informe fiable para compartir."
   const expired = job.media_expired && job.input.files.length
   const action = old ? "" : expired ?
