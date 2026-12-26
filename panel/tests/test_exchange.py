@@ -1,0 +1,165 @@
+import asyncio
+import json
+import secrets
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from helpers import approve, draft, new_store, submit
+
+from bulonator_panel.config import PROJECT, Settings
+from bulonator_panel.editorial import complete
+from bulonator_panel.payload import make_input, read_json
+from bulonator_panel.remote import Link, ssh
+from bulonator_panel.views import verified
+from bulonator_panel.wire import MAX_LINE, VERSION, archive, validate
+
+
+class Exchange(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        self.store = new_store(base)
+        self.store.toggle(True)
+        self.cfg = Settings(base / "mac")
+        code = (
+            "import sys; from pathlib import Path; from bulonator_panel.channel import channel, Store;"
+            "from bulonator_panel.config import Settings; channel(Store(Settings(Path(sys.argv[1]))))"
+        )
+        self.proc = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-B",
+            "-u",
+            "-c",
+            code,
+            str(self.store.cfg.data),
+            cwd=PROJECT,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            limit=MAX_LINE,
+        )
+        self.addAsyncCleanup(self.stop)
+        self.link = Link(self.cfg, self.proc)
+        handshake = await self.link.read()
+        self.assertEqual(handshake, {"version": VERSION, "plan": self.cfg.plan})
+
+    async def stop(self):
+        self.proc.stdin.close()
+        await asyncio.wait_for(self.proc.wait(), 6)
+
+    async def test_roundtrip(self):
+        self.assertFalse(await self.link.cycle())
+        self.assertTrue(self.store.presence()["online"])
+        key = submit(self.store)
+
+        async def run(link, job):
+            case = draft(link.attempt_dir(job), job["input"])
+            audit, ids = approve(case)
+            complete(case, audit, ids, {})
+            link.finish(job, "listo")
+
+        with patch("bulonator_panel.remote.process", run):
+            self.assertTrue(await self.link.cycle())
+        self.assertEqual(self.store.get(key)["state"], "listo")
+        answer = verified(self.store, self.store.get(key), 1)
+        self.assertTrue(answer["respuesta"])
+        self.assertFalse(list(self.cfg.data.glob(".trabajo-*")))
+
+    async def test_transport_refuses_mismatched_results(self):
+        async def run(link, job):
+            case = draft(link.attempt_dir(job), job["input"])
+            audit, ids = approve(case)
+            complete(case, audit, ids, {})
+            file = case / "resultado.json"
+            data = read_json(file)
+            data["publicaciones"]["mensajeria"] = "Texto cambiado tras la auditoría"
+            file.write_text(json.dumps(data))
+            link.finish(job, "listo")
+
+        key = submit(self.store)
+        with patch("bulonator_panel.remote.process", run):
+            self.assertTrue(await self.link.cycle())
+        self.assertEqual(self.store.get(key)["state"], "revision")
+        self.assertIsNone(self.store.report(key, 1))
+
+    async def test_binary_attachment_and_context(self):
+        data = b"\xff\xd8\xff" + bytes(range(256)) * 3137
+        with tempfile.TemporaryDirectory(dir=self.store.cfg.data) as folder:
+            p = Path(folder)
+            (p / "m1.jpg").write_bytes(data)
+            payload = make_input(
+                "leyenda", "", "contexto", [{"size": len(data), "name": "m1.jpg", "kind": "Imagen"}]
+            )
+            key = self.store.submit(secrets.token_hex(16), payload, p)
+
+        async def run(link, job):
+            self.assertEqual((link.root / "entrada/m1.jpg").read_bytes(), data)
+            self.assertEqual(job["input"]["context"], "contexto")
+            link.finish(job, "contexto", "¿En qué localidad?")
+
+        with patch("bulonator_panel.remote.process", run):
+            self.assertTrue(await self.link.cycle())
+        self.assertEqual(self.store.get(key)["state"], "contexto")
+        self.assertTrue(self.store.folder(key).joinpath("entrada/m1.jpg").is_file())
+        self.assertFalse(list(self.cfg.data.glob(".trabajo-*")))
+
+    async def test_lost_worker_interrupts_attempt_and_preserves_queue(self):
+        key = submit(self.store)
+        other = submit(self.store)
+        await self.link.send("claim")
+        self.assertEqual((await self.link.read())["job"]["id"], key)
+        await self.stop()
+        self.assertEqual(self.store.get(key)["state"], "interrumpido")
+        self.assertEqual(self.store.get(other)["state"], "cola")
+        self.assertFalse(self.store.presence()["online"])
+
+    async def test_cancellation_and_remote_pause(self):
+        key = submit(self.store)
+        await self.link.send("claim")
+        job = (await self.link.read())["job"]
+        self.store.cancel(key)
+        await self.link.send("tick", job)
+        self.assertEqual((await self.link.read())["state"], "cancelando")
+        await self.link.send("finish", job, state="cancelado", detail="", files={})
+        self.assertEqual((await self.link.read())["finished"], "cancelado")
+        other = submit(self.store)
+
+        async def quota(link, job):
+            link.finish(job, "cuota", "Cuota agotada")
+
+        with patch("bulonator_panel.remote.process", quota):
+            await self.link.cycle()
+        self.assertEqual(self.store.get(other)["state"], "cuota")
+        self.assertFalse(await self.link.cycle())
+
+    async def test_daemon_never_sends_config_or_arbitrary_paths(self):
+        attempt = self.cfg.data / "intento-1"
+        attempt.mkdir()
+        (attempt / "mcp-1.json").write_text("privado")
+        (attempt / "actividad.jsonl").symlink_to(attempt / "mcp-1.json")
+        self.assertEqual(archive(attempt), {})
+        for name in (
+            "../casos/entrada",
+            "trabajo/../prueba",
+            "/etc/passwd",
+            "mcp-1.json",
+            "trabajo/evidencias/x.py",
+        ):
+            with self.assertRaises(ValueError):
+                validate({name: 1})
+        with self.assertRaises(ValueError):
+            validate({"trabajo/informe.md": 80 * 1024 * 1024})
+        with self.assertRaises(ValueError):
+            ssh(self.cfg, "destino;comando", "/a/mac.sock")
+
+    def test_worker_accepts_only_a_container_name(self):
+        args = (self.cfg, "usuario@host.example.org", "/srv/ejemplo/control/mac.sock")
+        command = ssh(*args, "panel-prueba")
+        self.assertIn(f"127.0.0.1:{self.cfg.port}:{args[2]}", command)
+        self.assertEqual(command[command.index("-i") + 1], "panel-prueba")
+        for value in ("", "-t", "otro contenedor", "panel;orden", "panel\norden", "../panel"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                ssh(*args, value)

@@ -1,0 +1,28 @@
+# Configuración y datos de cada instalación
+.env
+.env.*
+*.env
+access*.json
+*.key
+*.pem
+*.p12
+*.crt
+*.plist
+*.shortcut
+*.log
+*.sqlite*
+*.db
+*.db-*
+*.sock
+datos/
+control/
+casos/
+propuestas/
+releases/
+modelos/
+navegadores/
+.trabajo-*/
+.ruff_cache/
+
+# Mantener el filtro del contexto Docker incluso con reglas globales de Git.
+!despliegue/.dockerignore

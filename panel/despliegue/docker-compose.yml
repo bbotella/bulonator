@@ -1,0 +1,44 @@
+services:
+  web:
+    build: .
+    pull_policy: build
+    container_name: "${BULONATOR_CONTAINER:-bulonator-panel}"
+    init: true
+    restart: unless-stopped
+    user: "${BULONATOR_UID:?Define BULONATOR_UID}:${BULONATOR_GID:?Define BULONATOR_GID}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 96
+    mem_limit: 768m
+    environment:
+      TZ: "${TZ:-UTC}"
+      HOME_ORIGIN: "${HOME_ORIGIN:?Define HOME_ORIGIN}"
+      CLAUDE_PLAN: "${CLAUDE_PLAN:?Define CLAUDE_PLAN}"
+      ADMIN_PORT: "${ADMIN_PORT:-8000}"
+    ports:
+      - "127.0.0.1:${PANEL_PORT:-8080}:8001"
+    volumes:
+      - type: bind
+        source: "${BULONATOR_DIR:?Define BULONATOR_DIR}/datos"
+        target: /datos
+        bind: {create_host_path: false}
+      - type: bind
+        source: "${BULONATOR_DIR:?Define BULONATOR_DIR}/control"
+        target: /control
+        bind: {create_host_path: false}
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=160m,mode=1777
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "from bulonator_panel.hub import healthcheck; healthcheck()"
+      interval: 30s
+      timeout: 7s
+      start_period: 12s
+      retries: 3
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "2"}

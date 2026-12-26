@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#08675c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Bulonator</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="apple-touch-icon" href="/icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#contenido">Saltar al contenido</a>
+  <header class="top">
+    <div class="shell row">
+      <a href="#inicio" class="brand"><img src="/icon.svg" width="37" height="37" alt="">Bulonator</a>
+      <nav id="nav" aria-label="Secciones"></nav>
+      <div id="account" class="row"></div>
+    </div>
+  </header>
+  <main class="shell" id="contenido" tabindex="-1">
+    <div id="alert" role="status" hidden></div>
+    <section id="home" hidden>
+      <div class="columns">
+        <div>
+          <div class="eyebrow" id="eyebrow">Nueva verificación</div>
+          <h1 id="question">¿Qué te han enviado?</h1>
+          <form id="new" class="card compose">
+            <label for="message" id="mainlabel">Mensaje o enlace</label>
+            <div class="editor">
+              <textarea rows="4" maxlength="20000" id="message" placeholder="Pega aquí el mensaje que te ha llegado o el enlace original…" autocapitalize="sentences"></textarea>
+              <div class="tools row">
+                <button type="button" class="subtle" id="paste"><i data-icon="paste"></i>Pegar</button>
+                <button type="button" class="subtle" id="addurl" aria-expanded="false"><i data-icon="link"></i>Añadir enlace</button>
+              </div>
+            </div>
+            <div id="urlbox" hidden>
+              <label for="url">Enlace al contenido original</label>
+              <input id="url" type="url" placeholder="https://…" maxlength="4096" autocomplete="off" inputmode="url" spellcheck="false">
+            </div>
+            <div id="attachments"></div>
+            <input id="files" type="file" accept="image/*,video/*,audio/*,application/pdf,.opus,.ogg,.m4a,.heic,.webm,.mov" multiple hidden>
+            <button type="button" id="attach" class="drop">
+              <i data-icon="attach"></i><span><b>Adjuntar archivos</b>
+              <small>Imagen, vídeo, audio o PDF · 80 MB</small></span><i data-icon="plus"></i>
+            </button>
+            <div class="note-input">
+              <label for="context" id="contextlabel">¿Qué te gustaría comprobar? <small>Opcional</small></label>
+              <textarea id="context" maxlength="3000" rows="2" placeholder="Por ejemplo, si el vídeo es de hoy o si se grabó en otro lugar."></textarea>
+            </div>
+            <div class="privacy row"><i data-icon="shield"></i><span id="privacy"></span></div>
+            <button class="primary wide" id="submit" type="submit"><i data-icon="search"></i>Verificar</button>
+            <p class="formhint" id="formhint"></p>
+          </form>
+        </div>
+        <aside id="recent"></aside>
+      </div>
+    </section>
+    <div id="page"><div class="loading" role="status">Abriendo tu bandeja…</div></div>
+  </main>
+  <dialog id="dialog" aria-labelledby="modal-title">
+    <div class="row between">
+      <h2 id="modal-title"></h2>
+      <button class="square" id="close" aria-label="Cerrar"><i data-icon="x"></i></button>
+    </div>
+    <div id="modal-body"></div>
+    <div class="row actions" id="modal-actions"></div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+  <noscript>Activa JavaScript para usar tu bandeja privada.</noscript>
+</body>
+</html>

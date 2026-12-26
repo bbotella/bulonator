@@ -1,0 +1,15 @@
+**
+!Dockerfile
+!requirements.txt
+!src/
+!src/bulonator/
+!src/bulonator/**/*.py
+!skills/
+!skills/bulonator/
+!skills/bulonator/references/
+!skills/bulonator/references/reglas.json
+!panel/
+!panel/bulonator_panel/
+!panel/bulonator_panel/*.py
+!panel/bulonator_panel/web/
+!panel/bulonator_panel/web/*
