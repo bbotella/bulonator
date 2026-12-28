@@ -208,9 +208,9 @@ class AccessTest(unittest.TestCase):
         marker = secrets.token_hex(12)
         key, _ = finished(self.store, marker)
         case = f"/panel/casos/{key}"
-        for url in ("/panel/casos", case, case + "?attempt=1", "/atajo.shortcut"):
+        for url in ("/panel/casos", case, case + "?attempt=1", case + "/vista/B1?attempt=1", "/atajo.shortcut"):
             self.assertEqual(self.guest.get(url).status_code, 403)
-        for suffix in ("borrar", "repetir", "cancelar", "compartir", "retirar"):
+        for suffix in ("borrar", "repetir", "resolver", "cancelar", "compartir", "retirar"):
             self.assertEqual(self.guest.post(case + "/" + suffix, json={}).status_code, 403)
         self.assertEqual(self.guest.get("/panel/compartidos").json(), [])
         sid = self.owner.post(case + "/compartir", json={"attempt": 1}).json()["id"]
@@ -221,6 +221,8 @@ class AccessTest(unittest.TestCase):
         report = self.guest.get("/panel/compartidos/" + sid)
         self.assertNotIn(marker, report.text)
         self.assertIn("respuesta", report.json())
+        self.assertEqual(len(report.json()["respuestas"]), 3)
+        self.assertFalse({"matches", "inspection", "can_resume", "previews"} & report.json().keys())
         self.assertFalse(
             {"input", "history", "audit", "proofs", "modelos", "entrada", "archivos"} & report.json().keys()
         )

@@ -113,8 +113,8 @@ _OBLIGATORIOS = {
 }
 
 
-def comprobar_resultado(res: dict) -> list:
-    """Errores de estructura y de coherencia con ``reglas.json`` (lista vacía si es correcto)."""
+def comprobar_resultado(res: dict, *, solo_informe: bool = False) -> list:
+    """Comprueba el resultado completo o, expresamente, un veredicto sin publicaciones."""
     errores = []
     for clave, tipo in _OBLIGATORIOS.items():
         if clave not in res:
@@ -144,9 +144,15 @@ def comprobar_resultado(res: dict) -> list:
     desconocidas = set(res["publicaciones"]) - set(r["publicaciones"])
     if desconocidas:
         errores.append(f"publicaciones desconocidas: {', '.join(sorted(desconocidas))}")
-    for k, conf in r["publicaciones"].items():
-        if k not in res["publicaciones"] and not conf.get("opcional"):
-            errores.append(f"falta la publicación «{k}»")
+    if solo_informe:
+        if res["publicaciones"] or aud.get("alcance") != "informe":
+            errores.append("el veredicto privado no admite publicaciones")
+    else:
+        if aud.get("alcance") == "informe":
+            errores.append("el veredicto privado no es un resultado completo")
+        for k, conf in r["publicaciones"].items():
+            if k not in res["publicaciones"] and not conf.get("opcional"):
+                errores.append(f"falta la publicación «{k}»")
     for a in res["afirmaciones"]:
         if a.get("calificacion") and a["calificacion"] not in calificaciones():
             errores.append(f"{a.get('id')}: calificación desconocida {a['calificacion']}")

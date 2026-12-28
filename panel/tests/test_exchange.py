@@ -7,12 +7,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from helpers import approve, draft, finished, new_store, submit
+from helpers import approve, decide, draft, finished, new_store, submit
 
 from bulonator_panel.config import PROJECT, Settings
+from bulonator_panel.continuation import restore
 from bulonator_panel.editorial import complete
 from bulonator_panel.evidence import previous_report
 from bulonator_panel.payload import make_input, read_json, write_json
+from bulonator_panel.recall import query
 from bulonator_panel.remote import Link, ssh
 from bulonator_panel.views import current_report, detail, verified
 from bulonator_panel.wire import MAX_LINE, VERSION, archive, validate
@@ -45,7 +47,7 @@ class Exchange(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.stop)
         self.link = Link(self.cfg, self.proc)
         handshake = await self.link.read()
-        self.assertEqual(handshake, {"version": VERSION, "plan": self.cfg.plan})
+        self.assertEqual(handshake, {"version": VERSION, "plan": self.cfg.plan, "model": self.cfg.model})
 
     async def stop(self):
         self.proc.stdin.close()
@@ -68,6 +70,68 @@ class Exchange(unittest.IsolatedAsyncioTestCase):
         answer = verified(self.store, self.store.get(key), 1)
         self.assertTrue(answer["respuesta"])
         self.assertFalse(list(self.cfg.data.glob(".trabajo-*")))
+
+    async def test_match_does_not_send_the_prior_report_back_to_worker(self):
+        source, _ = finished(self.store, text="Este libro se publicó el ocho de enero en Sevilla.")
+        key = submit(self.store, "Este libro se publicó el ocho de enero en Sevilla.")
+
+        async def run(link, job):
+            case = draft(link.attempt_dir(job), job["input"])
+            self.assertIs(await link.has_match(job, query(case)), True)
+            self.assertNotIn(source, str(job))
+            link.finish(job, "coincidencia")
+
+        with patch("bulonator_panel.remote.process", run):
+            self.assertTrue(await self.link.cycle())
+        job = detail(self.store, key, None)
+        self.assertEqual(job["matches"][0]["id"], source)
+        self.assertIsNone(job["verdict"])
+        self.assertIsNone(job["report"])
+        self.store.delete(source)
+        self.assertFalse(detail(self.store, key, None)["matches"])
+
+    async def test_partial_and_resume_cross_the_real_channel(self):
+        key = submit(self.store, "Lo que dice el cartel")
+
+        async def first(link, job):
+            case = draft(link.attempt_dir(job), job["input"])
+            (case / "publicacion.md").write_text("BORRADOR")
+            audit, ids = decide(case)
+            complete(case, audit, ids, {})
+            link.finish(job, "listo")
+
+        with patch("bulonator_panel.remote.process", first):
+            self.assertTrue(await self.link.cycle())
+        job = detail(self.store, key, None)
+        self.assertTrue(job["report"]["solo_informe"])
+        self.assertNotIn("BORRADOR", str(job["report"]))
+        self.store.retry(key, resume_from=1)
+        self.assertFalse(detail(self.store, key, None)["historical"])
+        historical = detail(self.store, key, 1)
+        self.assertTrue(historical["historical"])
+        self.assertTrue(historical["report"]["solo_informe"])
+
+        async def finish(link, job):
+            case = draft(link.attempt_dir(job), job["input"])
+            publication = (case / "publicacion.md").read_text()
+            restore(job["resume"], link.resume_dir(job), case)
+            self.assertEqual((case / "publicacion.md").read_text(), "BORRADOR")
+            self.assertFalse((case / "03-auditoria.md").exists())
+            self.assertFalse((case.parent / "auditoria-1").exists())
+            (case / "publicacion.md").write_text(publication)
+            audit, ids = approve(case)
+            activity = case.parent / "actividad.jsonl"
+            records = [json.loads(line) for line in activity.read_text().splitlines()]
+            records[0]["agentes"] = []
+            activity.write_text("".join(json.dumps(r) + "\n" for r in records))
+            complete(case, audit, ids, {})
+            link.finish(job, "listo")
+
+        with patch("bulonator_panel.remote.process", finish):
+            self.assertTrue(await self.link.cycle())
+        self.assertEqual(len(detail(self.store, key, None)["report"]["respuestas"]), 3)
+        self.assertTrue(detail(self.store, key, 1)["report"]["solo_informe"])
+        self.assertEqual(detail(self.store, key, None)["history"][0]["resumed_from"], 1)
 
     async def test_followup_crosses_channel_without_private_input(self):
         parent, _ = finished(self.store, text="Material anterior privado")

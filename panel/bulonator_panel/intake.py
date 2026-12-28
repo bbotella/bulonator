@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -24,6 +25,7 @@ from PIL import Image, ImageOps
 from .config import MAX_DURATION, MAX_FILE, MAX_TEXT, Pause
 from .network import browser_text, check_url, guard_connections
 from .payload import identify, read_json, write_json
+from .visual import remember
 
 
 def _av(tool: str, source: Path, *params: str):
@@ -81,7 +83,27 @@ def _photo(source: Path, folder: Path) -> dict:
     return result
 
 
-def _clip(source: Path, folder: Path, model: Path) -> dict:
+def _scene_changes(source: Path) -> list:
+    """Localizar cortes candidatos. Una transición normal también puede dar una puntuación alta."""
+    try:
+        rows = _av(
+            "ffmpeg",
+            source,
+            "-an",
+            "-vf",
+            r"fps=4,scale=160:-2,select=gt(scene\,0.40),metadata=print:key=lavfi.scene_score:file=-",
+            "-frames:v",
+            "10",
+            "-f",
+            "null",
+            "-",
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [float(s) for s in re.findall(rb"pts_time:\s*([0-9.]+)", rows)[:10]]
+
+
+def _clip(source: Path, folder: Path, model: Path | None) -> dict:
     probe = json.loads(_av("ffprobe", source, "-print_format", "json", "-show_format", "-show_streams"))
     duration = float(probe.get("format", {}).get("duration") or 0)
     if not math.isfinite(duration) or not 0 < duration <= MAX_DURATION:
@@ -105,15 +127,16 @@ def _clip(source: Path, folder: Path, model: Path) -> dict:
         if video["width"] * video["height"] > 34_000_000:
             raise ValueError("Resolución de vídeo demasiado alta.")
         # Extraer por tiempo para no depender de una velocidad de fotogramas constante.
-        rate = 12 / duration
+        count = 12 if model is not None else 48
+        rate = count / duration
         _av(
             "ffmpeg",
             source,
             "-an",
             "-vf",
-            f"fps={rate:.7f}:round=up,scale=640:-2",
+            f"fps={rate:.7f}:round=up,scale=640:640:force_original_aspect_ratio=decrease",
             "-frames:v",
-            "12",
+            str(count),
             "-q:v",
             "3",
             str(folder / "fotograma-%02d.jpg"),
@@ -121,13 +144,18 @@ def _clip(source: Path, folder: Path, model: Path) -> dict:
         snaps = sorted(folder.glob("fotograma-*.jpg"))
         if not snaps:
             raise ValueError("No se pudieron leer los fotogramas.")
+        out["intervalo_fotogramas_s"] = round(1 / rate, 3)
+        if model is None:
+            return out
+        out["cambios_de_plano_s"] = _scene_changes(source)
         sheet = Image.new("RGB", (4 * 365, ((len(snaps) + 3) // 4) * 295))
         for i, snap in enumerate(snaps):
             with Image.open(snap) as im:
                 im.thumbnail((363, 293))
                 sheet.paste(im, ((i % 4) * 365, (i // 4) * 295))
         sheet.save(folder / "resumen.jpg", quality=90)
-        out["intervalo_fotogramas_s"] = round(1 / rate, 2)
+    if model is None:
+        raise ValueError("La comparación necesita imágenes o vídeo.")
     if audio:
         wav = folder / "voz.wav"
         _av(
@@ -327,6 +355,8 @@ def prepare(attempt: Path, voice: Path, browsers: Path):
                 "contexto", "No se entiende el audio. Añade una transcripción o un fragmento más claro."
             )
         original = i <= len(incoming["files"]) or (url and MEDIA_EXT.search(urlsplit_path(url)))
+        if info["tipo"] in ("Vídeo", "Imagen"):
+            info["verificar_imagen"] = bool(original or info["tipo"] == "Vídeo")
         if info["imagenes"] and original and i <= 4:
             # Solo una vista reducida por adjunto pasa a la web, nunca sus metadatos ni el archivo bruto.
             preview = case / "media" / f"vista-M{i}.jpg"
@@ -352,6 +382,8 @@ def prepare(attempt: Path, voice: Path, browsers: Path):
         url or "captura://entrada", text, "captura", titulo="Material recibido"
     )
     write_json(case / "captura.json", cap)
+    if not incoming.get("previous"):
+        remember(case, cap["media"])
     # No hace falta que Claude pueda leer los datos brutos de descarga.
     shutil.rmtree(case / "captura_raw", ignore_errors=True)
 

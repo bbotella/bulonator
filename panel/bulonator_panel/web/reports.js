@@ -4,13 +4,13 @@ import {esc, icon, kindIcon, date, day, button, size, fold, empty} from "./ui.js
 const labels = {
   cola:"En cola", trabajando:"Investigando", cancelando:"Cancelando", cancelado:"Cancelado",
   sesion:"Falta la sesión", permisos:"Revisar permisos", confirmacion:"En pausa", cuota:"Cuota agotada",
-  contexto:"Falta contexto", revision:"Sin veredicto", error:"Error de ejecución",
+  coincidencia:"Posible coincidencia", contexto:"Falta contexto", revision:"Sin veredicto", error:"Error de ejecución",
   interrumpido:"Interrumpido", listo:"Comprobado",
   FALSO:"Es un bulo", VERDADERO:"Es verdad", CONTEXTO:"Necesita contexto", ALERTA:"Hay motivos para dudar",
   "NO VERIFICABLE":"No se puede comprobar", "SIN VEREDICTO":"Sin veredicto"
 }
 const tones = {
-  trabajando:"info", listo:"good", error:"bad", contexto:"warn", cuota:"warn", revision:"warn",
+  coincidencia:"info", trabajando:"info", listo:"good", error:"bad", contexto:"warn", cuota:"warn", revision:"warn",
   sesion:"warn", permisos:"warn", FALSO:"bad", VERDADERO:"good", ALERTA:"warn", CONTEXTO:"info",
   "SIN VEREDICTO":"warn", "NO VERIFICABLE":"info"
 }
@@ -116,6 +116,61 @@ function conclusion(grade, headline, text, meta="") {
   </section>`
 }
 
+const formats = {familiar:"Familiar", directa:"Directa", detallada:"Detallada"}
+
+export function replyChoices(r) {
+  if (!r?.compartible || r.solo_informe || !r.respuesta) return []
+  if (!r.respuestas?.familiar || !r.respuestas?.directa) return [["detallada",r.respuesta]]
+  return Object.keys(formats).map(key=>[key,key==="detallada" ? r.respuesta : r.respuestas[key]])
+}
+
+function pendingReply(job) {
+  return `<section class="card reply-pending">
+    <h2 class="row">${icon("shield")}El informe está comprobado</h2>
+    <p>Falta revisar la respuesta para WhatsApp. De momento solo tú puedes leer el informe.</p>
+    ${job.can_resume ? `<div class="actions row">${button("resolve","Resolver lo pendiente","retry","primary")}</div>` : ""}
+    </section>`
+}
+
+const findings = {
+  context:"La imagen coincide con lo que se cuenta",
+  misleading:"Se ha usado fuera de contexto", date:"Corresponde a otra fecha",
+  edited:"Hay una modificación comprobada", clip:"El recorte cambia el sentido",
+  ai:"Hay pruebas de que se generó con IA", possible_ai:"Hay indicios de IA sin confirmar",
+  unknown:"No se ha podido confirmar el origen"
+}
+function seconds(t) {
+  if (!Number.isFinite(t)) return ""
+  return Math.floor(t/60)+":"+String(Math.floor(t%60)).padStart(2,"0")
+}
+
+function visualReview(job) {
+  return (job?.inspection || []).map((media,i)=>{
+    const ev = media.proofs?.map(key=>job.evidence?.[key]).find(p=>p?.url)
+    const pictures = media.pair?.map(({code,time},side)=>{
+      const label = (side===0 ? "Lo que recibiste" : "Versión localizada") + (seconds(time) ? " · ≈ "+seconds(time) : "")
+      return `<figure><img loading="lazy" src="/panel/casos/${esc(job.id)}/vista/${esc(code)}?attempt=${job.viewing}" alt="${label}"><figcaption>${label}</figcaption></figure>`
+    }).join("")
+    const pair = pictures ? `<div class="comparison">${pictures}</div>
+      <p class="small">${media.identical ? "Los dos archivos son idénticos." :
+        media.frames>1 ? "Se han localizado "+esc(media.frames)+" pares de fotogramas parecidos en el mismo orden." :
+        "Estas imágenes permiten comparar las dos versiones."}
+      ${media.duration?.every(Number.isFinite) ? "Duración de los vídeos, "+seconds(media.duration[0])+" y "+seconds(media.duration[1])+"." : ""}
+      El parecido por sí solo no confirma la fecha ni la procedencia. Vistas privadas durante siete días.</p>` : ""
+    const cues = [
+      media.scenes?.length ? "Cambios de plano cerca de "+media.scenes.map(seconds).join(", ")+". Un cambio de plano también puede ser una transición normal." : "",
+      media.markers ? "El archivo menciona herramientas de IA. Esa pista en los metadatos no demuestra que la imagen se haya generado con IA." : "",
+      media.manifest ? "Hay una posible credencial de procedencia en el archivo. Su firma no se ha validado aquí." : ""
+    ].filter(Boolean).map(s=>`<p class="small">${esc(s)}</p>`).join("")
+    const label = media.finding==="context" && media.kind==="Vídeo" ? "El vídeo coincide con lo que se cuenta" :
+      findings[media.finding] || media.label
+    return `<details class="card fold inspection" id="visual-${i}">
+      <summary><span><small>${esc(media.kind)} · ${pictures ? "Comparar las versiones" : "Qué se ha comprobado"}</small>${esc(label)}</span></summary>
+      <div>${media.explanation ? `<p>${esc(clean(media.explanation))}</p>` : ""}
+      ${pair}${ev ? proof(ev) : ""}${cues}</div></details>`
+  }).join("")
+}
+
 function report(r, old=false, job=null) {
   const summary = clean(r.resumen).trim()
   const headline = clean(r.titular).trim()
@@ -137,16 +192,22 @@ function report(r, old=false, job=null) {
     <span>Verificado con IA el ${esc(r.fecha.split("-").reverse().join("/"))}</span></div>`
   const claims = r.afirmaciones.map(a => textLine(labels[a.valoracion] || a.valoracion || "Sin calificación",clean(a.texto)))
     .concat(r.multimedia.map(m => textLine(m.veredicto,clean(m.descripcion)))).join("")
-  const reply = r.compartible && !old ? `<section class="card answer">
+  const choices = replyChoices(r)
+  const switcher = choices.length > 1 ? `<div class="reply-switch" role="group" aria-label="Estilo de respuesta">
+    ${choices.map(([tone],i)=>`<button type="button" aria-pressed="${i===0}" data-action="tone" data-tone="${tone}">${formats[tone]}</button>`).join("")}</div>` : ""
+  const reply = r.solo_informe && job && !old ? pendingReply(job) :
+    choices.length && !old ? `<section class="card answer">
     <h2>${icon("chat")}Respuesta para WhatsApp</h2>
-    <div id="reply" class="literal">${esc(r.respuesta)}</div>
+    ${switcher}<div id="reply" class="literal" aria-live="polite">${esc(choices[0][1])}</div>
     <div class="actions row">${button("copy","Copiar respuesta","copy","primary")}
     ${navigator.share ? button("send","Enviar por…","share") : ""}</div>
     ${job ? exportsFor(job) : ""}</section>` :
     (old ? `<p class="small space">Esta es una versión anterior. Vuelve al caso actual para ver el último resultado.</p>` : "")
   const proofList = (job ? claimView(job) : claims) + sources(r.fuentes)
-  return `${conclusion(r.calificacion,headline,reason+limits,meta)}${reply}
-    ${job && !old ? `<div class="row actions conversation">${button("followup","Me han contestado","chat","secondary")}</div>` : ""}
+  const decisive = job?.report?.afirmaciones?.flatMap(a=>a.pruebas || []).map(k=>job.evidence?.[k]).find(e=>e?.url)
+  const origin = decisive ? `<details class="decisive" id="decisive"><summary>Ver la prueba en ${esc(new URL(decisive.url).hostname.replace(/^www\./,""))}</summary>${proof(decisive)}</details>` : ""
+  return `${conclusion(r.calificacion,headline,reason+limits,meta+origin)}${visualReview(job)}${reply}
+    ${job && !old && !r.solo_informe ? `<div class="row actions conversation">${button("followup","Me han contestado","chat","secondary")}</div>` : ""}
     ${proofList ? fold("evidence","Ver pruebas y fuentes",proofList) : ""}
     ${fold("full","Leer el informe completo",`<div class="prose">${r.informe}</div>`)}`
 }
@@ -172,8 +233,30 @@ function incomplete(job, old) {
   const expired = job.media_expired && job.input.files.length
   const action = old ? "" : expired ?
     `<p>Para volver a comprobarlo, adjunta los archivos de nuevo.</p>` :
+    job.can_resume ? `<div class="actions row">${button("resolve","Resolver lo pendiente","retry","primary")}
+      ${button("retry","Empezar de cero","retry","subtle")}</div>` :
     `<div class="actions row">${button("retry","Volver a comprobar","retry","primary")}</div>`
   return conclusion("revision","No hemos podido confirmar si es un bulo.",`<p>${reason}</p>${action}`)
+}
+
+const matchReason = {link:"Mismo enlace", message:"Mismo mensaje", file:"Mismo archivo",
+  visual:"Imagen parecida", topic:"Texto parecido"}
+function matches(job,old) {
+  const links = (job.matches || []).map(hit=>`<a class="match" href="#caso/${esc(hit.id)}/${hit.attempt}">
+    <span class="row meta">${esc(matchReason[hit.reason] || "Caso anterior")} · ${date(hit.date)}</span>
+    <strong>${esc(clean(hit.title))}</strong>
+    <span class="row wrap">${badge(hit.verdict)}<span class="small">Veredicto anterior</span></span>
+    <span class="small">${hit.caution === "changed" ? "Hay diferencias. La fecha, la leyenda o el contenido pueden cambiar la conclusión. Conviene verificarlo de nuevo." :
+      hit.caution === "time" ? "Puede haber quedado desactualizado. Comprueba la fecha antes de reenviarlo." :
+      "Revisa si la afirmación y la fecha siguen siendo las mismas."}</span>
+    <span class="row open-match">Abrir el informe anterior ${icon("next")}</span></a>`).join("")
+  return `<section class="card recall"><div class="eyebrow">En tu bandeja</div>
+    <h1 class="title">${links ? "¿Es lo mismo que ya comprobaste?" : "El informe anterior ya no está disponible"}</h1>
+    <p>Esta entrada sigue sin verificar. La búsqueda en tu bandeja no ha gastado cuota de Claude.</p>
+    ${links}
+    ${old || (job.media_expired && job.input.files.length) ? "" :
+      `<div class="row actions">${button("verify-new",links ? "Verificar igualmente" : "Verificar","search","primary")}</div>`}
+    </section>`
 }
 
 function status(job, settings) {
@@ -210,7 +293,7 @@ function original(job) {
 function history(job) {
   if (job.history.length < 2) return ""
   return fold("history","Intentos anteriores",job.history.map(h =>
-    `<div class="history row between"><div><b>Intento ${h.number} · ${esc(labels[h.state] || h.state)}</b>
+    `<div class="history row between"><div><b>Intento ${h.number} · ${esc(labels[h.state] || h.state)}</b>${h.resumed_from ? `<small>Retomado desde el intento ${h.resumed_from}</small>` : ""}
     <small>${date(h.started)}${h.ended ? " · "+Math.ceil((h.ended-h.started)/60)+" min" : ""}</small>
     <small>${esc(h.version)}</small></div>
     ${h.number !== job.viewing ? `<a href="#caso/${job.id}/${h.number}">Ver</a>` : "Actual"}</div>`
@@ -230,19 +313,21 @@ function technical(job) {
 }
 
 export function jobView(job, settings) {
-  const old = job.viewing !== job.attempt
+  const old = job.viewing !== job.attempt || job.historical
   const state = old ? job.history.find(h=>h.number===job.viewing)?.state : job.state
   const unfinished = state === "revision"
   let body = ""
   if (old) body += `<div class="notebox warn">Intento ${job.viewing}. <a href="#caso/${job.id}">Volver al caso actual</a></div>`
-  body += unfinished ? incomplete(job,old) :
+  body += state === "coincidencia" ? matches(job,old) : unfinished ? incomplete(job,old) :
     job.report && state === "listo" ? report(job.report,old,job) :
     old ? empty("time","Sin veredicto","Este intento terminó sin un informe.") : status(job,settings)
+  const prior = !old && state !== "listo" && job.history.find(h=>h.state === "listo")
+  if (prior) body += `<div class="notebox"><a href="#caso/${esc(job.id)}/${prior.number}">Leer el último informe aprobado</a></div>`
   body += previous(job)
   if (job.thread?.replies?.length) {
     body += `<h2 class="section-title">Respuestas a este informe</h2>${listing(job.thread.replies)}`
   }
-  const canShare = job.state === "listo" && job.report && settings.guest && !old
+  const canShare = job.state === "listo" && job.report && !job.report.solo_informe && settings.guest && !old
   if (canShare && job.shared) {
     body += `<p class="small space">La cuenta invitada puede ver este informe.
       <a href="#informe/${esc(job.shared)}">Ver la copia compartida</a></p>`
@@ -250,7 +335,7 @@ export function jobView(job, settings) {
   body += original(job) + history(job)
   if (!pending(state)) body += technical(job)
   if (!pending(job.state) && !old) {
-    const repeat = !unfinished && !paused(job.state) && !(job.media_expired && job.input.files.length)
+    const repeat = !unfinished && state !== "coincidencia" && !paused(job.state) && !(job.media_expired && job.input.files.length)
     body += `<div class="row actions">
       ${repeat ? button("retry",job.state === "contexto" ? "Aportar contexto" : "Nuevo intento","retry",job.state === "contexto" ? "primary" : "secondary") : ""}
       ${button("another","Cambiar archivos","attach")}

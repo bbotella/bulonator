@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import {jobView, listing, resultLabel, sharedReport} from "../bulonator_panel/web/reports.js"
+import {jobView, listing, resultLabel, sharedReport, replyChoices} from "../bulonator_panel/web/reports.js"
 
 const labels = new Map([
   ["FALSO", "Es un bulo"], ["VERDADERO", "Es verdad"],
@@ -81,6 +81,21 @@ test("Un intento fallido no hereda el veredicto ni las acciones del actual", () 
   assert.doesNotMatch(html,/Es verdad|data-action="(retry|publish|copy|delete)"/)
 })
 
+test("Se conserva la lectura del informe anterior mientras se revisa el mensaje", () => {
+  const first = {number:1,started:1,state:"listo"}
+  const queued = {...job,history:[first],state:"cola",report:{...report,solo_informe:true,calificacion:"CONTEXTO"}}
+  const html = jobView(queued,settings)
+  assert.ok(html.includes('href="#caso/'+job.id+'/1">Leer el último informe aprobado'))
+  assert.doesNotMatch(html,/Necesita contexto|Resolver lo pendiente|Copiar respuesta/)
+  const old = jobView({...queued,historical:true},settings)
+  assert.match(old,/Necesita contexto/)
+  assert.match(old,/Volver al caso actual/)
+  assert.doesNotMatch(old,/data-action="(retry|publish|copy|delete|resolve|cancel)"/)
+  const running = {...queued,attempt:2,viewing:2,state:"trabajando",report:null,
+    history:[{number:2,started:5,state:"trabajando",resumed_from:1},first]}
+  assert.match(jobView(running,settings),/Leer el último informe aprobado/)
+})
+
 test("El matiz de un resumen largo se conserva entero y se escapa como texto", () => {
   const r = {...report,calificacion:"CONTEXTO",compartible:true,titular:"<alerta>",
     resumen:"Explicación. ".repeat(40)+"Con la excepción de <este caso>."}
@@ -101,4 +116,58 @@ test("La respuesta nueva precede al informe anterior en una conversación", () =
     input:{...job.input,previous:{...report,calificacion:"VERDADERO",titular:"Anterior"}}},settings)
   assert.ok(html.indexOf("<h1>Necesita contexto") < html.indexOf("Informe anterior"))
   assert.ok(html.indexOf(report.respuesta) < html.indexOf("Informe anterior"))
+})
+
+test("La aprobación de hechos muestra la conclusión sin difundir mensajes ni archivos", () => {
+  const r = {...report,calificacion:"CONTEXTO",solo_informe:true,compartible:false}
+  const html = jobView({...job,report:r,can_resume:true},settings)
+  assert.match(html,/Necesita contexto/)
+  assert.match(html,/Resolver lo pendiente/)
+  assert.match(html,/solo tú puedes leer/)
+  assert.doesNotMatch(html,/Mensaje revisado|data-action="(poster|send|publish|copy|followup)"|informe.pdf/)
+  assert.deepEqual(replyChoices({...r,compartible:true}),[])
+})
+
+test("Solo las correcciones recuperables se pueden retomar", () => {
+  const blocked = {...job,state:"revision",report:null,can_resume:true}
+  const html = jobView(blocked,settings)
+  assert.match(html,/Resolver lo pendiente/)
+  assert.match(html,/Empezar de cero/)
+  assert.doesNotMatch(jobView({...blocked,can_resume:false},settings),/Resolver lo pendiente/)
+  assert.doesNotMatch(jobView({...blocked,attempt:2,history:[{number:1,state:"revision"}]},settings),/Resolver lo pendiente/)
+})
+
+test("Los textos de los tres estilos se mantienen separados y se escapan", () => {
+  const r = {...report,calificacion:"FALSO",compartible:true,respuestas:{familiar:"Mira <hola>", directa:"Es falso."}}
+  assert.deepEqual(replyChoices(r),[["familiar","Mira <hola>"],["directa","Es falso."],["detallada",report.respuesta]])
+  const page = jobView({...job,report:r},settings)
+  assert.match(page,/Mira &lt;hola&gt;/)
+  assert.doesNotMatch(page,/Mira <hola>|Es falso\.|Mensaje revisado/)
+  for (const name of ["Familiar","Directa","Detallada"]) assert.ok(page.includes(name))
+  assert.deepEqual(replyChoices({...r,respuestas:null}),[["detallada",report.respuesta]])
+})
+
+test("Una coincidencia tiene fecha, aviso, enlace al informe anterior y ningún veredicto propio", () => {
+  const entry = {...job,state:"coincidencia",matches:[{id:"b".repeat(32),attempt:3,date:123,reason:"visual",
+    title:"Noticia <anterior>",verdict:"VERDADERO",caution:"changed"}]}
+  const html = jobView(entry,settings)
+  assert.match(html,/Imagen parecida/)
+  assert.match(html,/Veredicto anterior/)
+  assert.match(html,/Hay diferencias/)
+  assert.match(html,/Noticia &lt;anterior&gt;/)
+  assert.match(html,/Verificar igualmente/)
+  assert.doesNotMatch(html,/data-action="(copy|retry|publish|resolve|poster|followup)"/)
+  assert.match(jobView({...entry,matches:[]},settings),/ya no está disponible/)
+})
+
+test("El par de imágenes y las señales técnicas se quedan fuera de la vista compartida", () => {
+  const r = {...report,calificacion:"CONTEXTO",compartible:true}
+  const entry = {...job,report:r,inspection:[{id:"M1",kind:"Vídeo",finding:"clip",scenes:[5,9],
+    explanation:"Falta la <negación>",pair:[{code:"A1",time:5},{code:"B1",time:131}],frames:3,markers:true}]}
+  const html = jobView(entry,settings)
+  assert.match(html,/recorte cambia el sentido/)
+  assert.match(html,/Falta la &lt;negación&gt;/)
+  assert.match(html,/Versión localizada · ≈ 2:11/)
+  assert.match(html,/no demuestra que la imagen/)
+  assert.doesNotMatch(sharedReport(r),/vista\/|Cambios de plano|Versión localizada/)
 })

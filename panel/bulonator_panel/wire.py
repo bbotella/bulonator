@@ -8,13 +8,14 @@ from pathlib import Path
 
 from .editorial import EDITABLE
 
-VERSION = 1
+VERSION = 2
 BLOCK = 256 * 1024
 MAX_LINE = 512 * 1024
 MAX_PACKAGE = 300 * 1024 * 1024
 EXTRA = re.compile(
-    r"actividad\.jsonl|trabajo/(?:03-auditoria\.md|resultado\.json|captura\.json|"
-    r"media/vista-(?:web|M[1-4])\.jpg|evidencias/(?:busquedas\.jsonl|paginas/(?:indice\.jsonl|p-[a-f0-9]{12}-[a-z]+\.txt)|"
+    r"actividad\.jsonl|trabajo/(?:03-auditoria\.md|resultado\.json|veredicto\.json|captura\.json|"
+    r"contraste-M[1-6]\.json|media/(?:vista-(?:web|[ABM][1-6])\.jpg|memoria\.json)|"
+    r"evidencias/(?:busquedas\.jsonl|paginas/(?:indice\.jsonl|p-[a-f0-9]{12}-[a-z]+\.txt)|"
     r"docs/[A-Za-z0-9._-]{1,140}\.pdf))|auditoria-[12]/(?:dictamen\.json|[0-9a-f]{32}\.(?:json|txt))"
 )
 

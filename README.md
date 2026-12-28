@@ -25,7 +25,9 @@ Además del plugin para Claude Code, el repositorio es un **paquete de Python**,
 
 El motor sirve como orden de terminal (`bulonator analizar <enlace>`) o como librería para construir bots y servicios. Los dos usan la misma metodología, las mismas comprobaciones y el mismo formato de caso. Lo explica [docs/motor.md](docs/motor.md).
 
-El [panel personal](panel/README.md) permite enviar mensajes, enlaces, imágenes, vídeos, audios o PDF desde el móvil y consultar el informe más tarde. Puedes desplegar las pruebas de cada afirmación, descargar una tarjeta con la fuente o un PDF y abrir una verificación enlazada con «Me han contestado». Las verificaciones usan la sesión personal de Claude Code del titular. Una cuenta invitada puede proponer temas y leer los informes que el titular decida compartir.
+El [panel personal](panel/README.md) permite enviar mensajes, enlaces, imágenes, vídeos, audios o PDF desde el móvil. Busca coincidencias en tu bandeja antes de gastar cuota. Puedes leer el veredicto, comparar imágenes con una versión localizada, examinar las fuentes y elegir una respuesta familiar, directa o detallada para WhatsApp. Si la revisión deja algo pendiente, puedes retomar el trabajo.
+
+El panel también permite descargar una tarjeta o un PDF y abrir una verificación enlazada con «Me han contestado». La investigación y la revisión usan Claude Opus 5.6 desde la sesión personal de Claude Code del titular. Una cuenta invitada puede proponer temas y leer los informes que el titular decida compartir.
 
 > Bulonator es una herramienta de apoyo. Sus resultados los genera una IA y **una persona debe revisarlos antes de publicarlos**. Bulonator no está afiliado a Maldita.es, Pandemia Digital ni a ningún verificador.
 

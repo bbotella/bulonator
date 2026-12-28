@@ -127,6 +127,7 @@ def application(store: Store, *, relay=False, cloud=None, hub=False):
                 guest=bool(cloud),
                 cloud="https://" + cloud.hostname if cloud else "",
                 plan=cfg.plan.capitalize(),
+                model=cfg.model,
                 online=True,
                 audio=cfg.voice.is_file(),
                 browser=cfg.browser.is_dir(),
@@ -242,6 +243,11 @@ def application(store: Store, *, relay=False, cloud=None, hub=False):
         store.delete(key)
         return {"ok": True}
 
+    @app.post("/panel/casos/{key}/resolver")
+    def resolve_pending(key: str, form: Publish):
+        store.retry(key, resume_from=form.attempt)
+        return {"ok": True}
+
     @app.post("/panel/casos/{key}/compartir")
     def share(key: str, form: Publish):
         if not cloud:
@@ -250,7 +256,7 @@ def application(store: Store, *, relay=False, cloud=None, hub=False):
         if job["state"] != "listo" or job["attempt"] != form.attempt:
             raise Conflict("Solo puedes compartir el informe actual tras su auditoría.")
         public = verified(store, job, form.attempt)
-        if not public:
+        if not public or public.get("solo_informe"):
             raise Conflict("No hay informe para compartir.")
         return {"id": store.share(key, form.attempt, public)}
 

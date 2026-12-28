@@ -10,11 +10,14 @@ from pathlib import Path
 from bulonator.nucleo.documentos import sin_comentarios
 from markdown_it import MarkdownIt
 
+from .answers import variants
 from .config import DAY
-from .editorial import MAX_ROUNDS, fingerprint, read
+from .editorial import MAX_ROUNDS, approved_decision, fingerprint, read
 from .evidence import audited_evidence, rank_proofs
+from .inspection import contrasts, inspection
 from .network import check_url
 from .payload import read_json
+from .recall import query, related
 from .store import Conflict, Store, now
 
 
@@ -65,8 +68,11 @@ def publication(result: dict, case: Path) -> dict:
                 }
             )
     public["informe"] = render(read(case, "informe.md"), links=opened)
-    if public["compartible"]:
+    if result["auditoria"].get("alcance") == "informe":
+        public.update(compartible=False, solo_informe=True)
+    elif public["compartible"]:
         public["respuesta"] = result["publicaciones"]["mensajeria"]
+        public["respuestas"] = variants(result, read(case, "publicacion.md"))
     return public
 
 
@@ -77,14 +83,7 @@ def verified(store: Store, job: dict, number: int, *, evidence: dict | None = No
     attempt = store.attempt_dir({**job, "attempt": number})
     case = attempt / "trabajo"
     try:
-        data = read_json(case / "resultado.json")
-        current = read_json(attempt / f"auditoria-{result['auditoria']['rondas']}" / "dictamen.json")
-        if (
-            current["dictamen"] != "PALANTE"
-            or current["borrador"] != fingerprint(case)
-            or data != {k: v for k, v in result.items() if k not in ("aperturas", "compartible")}
-        ):
-            raise ValueError()
+        current = approved_decision(case, result)
         report = publication(result, case)
         if evidence is not None:
             evidence.update(audited_evidence(case, result, current))
@@ -100,7 +99,7 @@ def current_report(store: Store, key: str, number: int) -> tuple[dict, dict]:
         raise Conflict("Abre el último informe aprobado del caso.")
     evidence = {}
     report = verified(store, job, number, evidence=evidence)
-    if not report:
+    if not report or report.get("solo_informe"):
         raise Conflict("Falta el informe aprobado.")
     return report, evidence
 
@@ -110,10 +109,14 @@ def _previews(case: Path, job: dict, capture: dict) -> dict:
         return {}
     ids = {"web": capture.get("vista_web")}
     ids.update({m["id"]: m.get("vista") for m in capture.get("media", []) if m.get("id")})
+    for pair in contrasts(case):
+        ids.update({code: info["sha256"] for code, info in pair["vistas"].items()})
     return {
         label: digest
         for label, digest in ids.items()
-        if digest and re.fullmatch(r"web|M[1-4]", label) and (case / "media" / f"vista-{label}.jpg").is_file()
+        if digest
+        and re.fullmatch(r"web|[ABM][1-6]", label)
+        and (case / "media" / f"vista-{label}.jpg").is_file()
     }
 
 
@@ -177,6 +180,7 @@ def _review_reason(attempt: Path) -> str:
 
 def detail(store: Store, key: str, number: int | None):
     job = store.get(key, history=True)
+    explicit = number is not None
     number = number if number is not None else job["attempt"]
     if number != job["attempt"] and not any(h["number"] == number for h in job["history"]):
         raise KeyError(key)
@@ -205,14 +209,25 @@ def detail(store: Store, key: str, number: int | None):
                 for m in capture.get("media", [])
             ]
         state = next((h["state"] for h in job["history"] if h["number"] == number), None)
+        # Hasta que el Mac recoge la tarea, el número sigue siendo el del último intento.
+        job["historical"] = bool(explicit and state and state != job["state"])
+        if state == "coincidencia" and (case / "captura.json").is_file():
+            media = not job["media_expired"] and now() < job["created"] + 7 * DAY
+            job["matches"] = related(store, key, query(case, include_media=media))
         if state == "revision":
             job["review_reason"] = _review_reason(attempt)
+        if number == job["attempt"] and state in ("revision", "listo") and state == job["state"]:
+            job["can_resume"] = store.resumable(job)
+            if state == "revision" and job["can_resume"] and not job["review_reason"]:
+                job["review_reason"] = "correction"
         if (case / "03-auditoria.md").is_file():
             job["audit"] = render(read(case, "03-auditoria.md"))
         job["evidence"] = {}
         job["report"] = verified(store, job, number, evidence=job["evidence"])
         if job["report"]:
             job["proofs"] = store.report(key, number)["aperturas"]
-            job["previews"] = list(_previews(case, job, read_json(case / "captura.json")))
+            previews = list(_previews(case, job, capture))
+            job["previews"] = [p for p in previews if p == "web" or p.startswith("M")]
+            job["inspection"] = inspection(case, job["report"], capture, previews)
     job["shared"] = next((r["id"] for r in store.shares(True) if r["case_id"] == key), None)
     return job

@@ -300,7 +300,8 @@ def _enlaces_al_original(caso: Path, inf: _Informe) -> None:
                 break
 
 
-def validar(caso) -> dict:
+def validar(caso, *, solo_informe: bool = False) -> dict:
+    """En modo solo_informe conserva todos los controles de hechos, fuentes y evidencias."""
     caso = Path(caso).expanduser().resolve()
     inf = _Informe()
     if not caso.is_dir():
@@ -309,7 +310,8 @@ def validar(caso) -> dict:
     evidencias, citas_ok = _validar_evidencias(caso, inf)
     datos = _validar_informe(caso, evidencias, inf)
     cal = datos.get("calificacion")
-    _validar_publicacion(caso, cal, datos.get("numeros", []), inf)
+    if not solo_informe:
+        _validar_publicacion(caso, cal, datos.get("numeros", []), inf)
     _enlaces_al_original(caso, inf)
     res_path = caso / "resultado.json"
     if res_path.is_file():

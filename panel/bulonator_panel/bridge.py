@@ -19,7 +19,7 @@ from .network import guard_connections, read_source
 from .payload import read_json, write_json
 
 COMMON = ("indice", "consultar", "ver_imagen", "leer", "validar", "contar")
-RESEARCH = ("guardar", "solicitar_contexto", "fuente_oficial")
+RESEARCH = ("guardar", "solicitar_contexto", "fuente_oficial", "comparar_original")
 REVIEW = ("dictaminar",)
 
 
@@ -27,9 +27,11 @@ def tools_for(audit: bool):
     return ["mcp__bulonator__" + name for name in COMMON + (REVIEW if audit else RESEARCH)]
 
 
-def library(case: Path):
+def library(case: Path, *, audit=False):
     method = nucleo.metodologia()
     entries = documents(case)
+    if not audit and (case.parent / "pendientes.md").is_file():
+        entries["pendientes.md"] = case.parent / "pendientes.md"
     for folder, label in ((method.referencias, "references"), (method.plantillas, "templates")):
         for path in folder.iterdir():
             if path.suffix in (".md", ".json") and path.name != "herramientas-claude.md":
@@ -38,11 +40,14 @@ def library(case: Path):
 
 
 def pictures(case: Path):
-    return {
+    images = {
         p.relative_to(case).as_posix(): p
         for p in (case / "media").glob("M*/*.jpg")
         if re.fullmatch(r"media/M\d+/(imagen|resumen|fotograma-\d+)\.jpg", p.relative_to(case).as_posix())
     }
+    for path in (case / "media").glob("vista-[AB][1-6].jpg"):
+        images[path.relative_to(case).as_posix()] = path
+    return images
 
 
 def save(case: Path, name: str, content: str):
@@ -74,13 +79,14 @@ def server(case: Path, browsers: Path, number=0):
     mcp = FastMCP("bulonator", log_level="ERROR")
     audit = Audit(case, number) if number else None
     opened = 0
+    comparisons = 0
 
     @mcp.tool()
     def indice() -> str:
         """Lista los documentos, referencias, plantillas e imágenes del caso. Solo se admiten estos nombres."""
         return json.dumps(
             {
-                "documentos": list(library(case)),
+                "documentos": list(library(case, audit=bool(audit))),
                 "imagenes": list(pictures(case)),
                 "ronda": number,
                 "papel": "auditor" if audit else "investigación",
@@ -91,7 +97,7 @@ def server(case: Path, browsers: Path, number=0):
     @mcp.tool()
     def consultar(nombre: str, desde: int = 0) -> str:
         """Lee un documento, p. ej. captura.json o references/flujo.md. Desde indica el primer carácter."""
-        path = library(case).get(nombre)
+        path = library(case, audit=bool(audit)).get(nombre)
         if path is None or desde < 0:
             return "Documento no disponible. Usa indice."
         text = path.read_text(encoding="utf-8")
@@ -104,7 +110,10 @@ def server(case: Path, browsers: Path, number=0):
         path = pictures(case).get(nombre)
         if not path:
             raise ValueError("Imagen no disponible. Usa indice.")
-        return Image(data=path.read_bytes(), format="jpeg")
+        image = Image(data=path.read_bytes(), format="jpeg")
+        if audit:
+            audit.seen.add(nombre)
+        return image
 
     @mcp.tool()
     async def leer(url: str, buscar: str = "", desde: int = 0, navegador: bool = False) -> str:
@@ -140,6 +149,8 @@ def server(case: Path, browsers: Path, number=0):
             data = check_draft(case)
             if audit:
                 data["faltan_reaperturas_o_citas"] = audit.pending()
+                data["faltan_para_informe"] = audit.pending(facts=True)
+                data["imagenes_pendientes"] = audit.missing_images()
             return json.dumps(data, ensure_ascii=False)[:22000]
         except ValueError:
             return "Revisa las URL y los tipos de fuente del borrador."
@@ -152,14 +163,33 @@ def server(case: Path, browsers: Path, number=0):
     if audit:
 
         @mcp.tool()
-        def dictaminar(dictamen: Literal["PALANTE", "CAMBIOS", "VETO"], motivo: str) -> str:
-            """Cierra la ronda una vez. Incluye en motivo la tabla, reaperturas, límites y correcciones."""
+        def dictaminar(
+            dictamen: Literal["PALANTE", "CAMBIOS", "VETO"],
+            motivo: str,
+            alcance: Literal["completo", "informe"] = "completo",
+        ) -> str:
+            """Cierra una vez. PALANTE con alcance informe excluye todos los textos para redes."""
             try:
-                data = audit.record(dictamen, motivo)
+                data = audit.record(dictamen, motivo, scope=alcance)
                 return "Dictamen registrado. prueba_" + data["id"]
             except ValueError as exc:
                 return "No se ha registrado. " + str(exc)
     else:
+
+        @mcp.tool()
+        async def comparar_original(elemento: str, url: str) -> str:
+            """Coteja M1, M2… con una imagen o vídeo público localizado. No sube el adjunto. Usa ver_imagen."""
+            nonlocal comparisons
+            from .visual import compare
+
+            if comparisons >= 5:
+                return "Has agotado las comparaciones de esta fase."
+            comparisons += 1
+            try:
+                result = await asyncio.to_thread(compare, case, elemento, url, browsers)
+                return json.dumps(result, ensure_ascii=False)
+            except Exception:  # noqa: BLE001 - captura opcional sin exponer errores del proveedor
+                return "No se pudo comparar. Prueba el enlace público directo o documenta el límite."
 
         @mcp.tool()
         def guardar(nombre: str, contenido: str) -> str:

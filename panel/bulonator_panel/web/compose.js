@@ -181,7 +181,7 @@ export function compose(status) {
   if (!busy) $("#submit").innerHTML = guest ? icon("send")+"Enviar propuesta" :
     icon("search") + (status.pause || status.online === false ? "Guardar en la cola" : "Verificar")
   $("#formhint").textContent = guest ? "Podrás retirarla desde Propuestas." :
-    status.pause || status.online === false ? "La investigación esperará hasta que se reanude la cola." : "Puedes cerrar el panel mientras se investiga."
+    status.pause || status.online === false ? "La investigación esperará hasta que se reanude la cola." : "Primero buscaremos coincidencias en tu bandeja sin gastar cuota."
 }
 
 export function prefill(input) {

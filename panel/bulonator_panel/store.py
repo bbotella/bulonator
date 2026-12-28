@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import secrets
@@ -12,6 +13,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .config import ACTIVE, DAY, MAX_CASES, WAITING, Settings
+from .continuation import plan
+from .recall import related
 
 
 class Conflict(Exception):
@@ -47,6 +50,12 @@ CREATE TABLE IF NOT EXISTS followups (
     FOREIGN KEY(parent_id,parent_attempt) REFERENCES attempts(case_id,number) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS replies ON followups(parent_id, parent_attempt);
+CREATE TABLE IF NOT EXISTS continuations (
+    case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+    number INTEGER NOT NULL, origin INTEGER NOT NULL, seed TEXT NOT NULL,
+    PRIMARY KEY (case_id, number),
+    FOREIGN KEY(case_id,origin) REFERENCES attempts(case_id,number) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS prefs (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY, kind TEXT NOT NULL, expires INTEGER NOT NULL
@@ -94,8 +103,36 @@ class Store:
             raise KeyError(key)
         return self.files / key
 
+    async def has_match(self, job: dict, lookup: dict) -> bool:
+        return bool(await asyncio.to_thread(related, self, job["id"], lookup))
+
     def attempt_dir(self, job: dict) -> Path:
         return self.folder(job["id"]) / f"intento-{job['attempt']}"
+
+    def resume_dir(self, job: dict) -> Path:
+        return self.attempt_dir({**job, "attempt": job["resume"]["origin"]}) / "trabajo"
+
+    def _plan(self, db, job):
+        if (
+            job["state"] not in ("listo", "revision")
+            or job["expires"] <= now()
+            or job["input"]["files"]
+            and (job["media_expired"] or job["created"] + 7 * DAY <= now())
+        ):
+            return None
+        previous = db.execute(
+            "SELECT seed FROM continuations WHERE case_id=? AND number=?", (job["id"], job["attempt"])
+        ).fetchone()
+        return plan(
+            self.attempt_dir(job),
+            job["input"],
+            job["state"],
+            inherited=json.loads(previous[0])["roles"] if previous else (),
+        )
+
+    def resumable(self, job):
+        with self.connect() as db:
+            return self._plan(db, job) is not None
 
     @staticmethod
     def _pref(db, name: str, default=""):
@@ -255,7 +292,9 @@ class Store:
                 job["history"] = [
                     dict(r)
                     for r in db.execute(
-                        "SELECT number,started,ended,state,version FROM attempts WHERE case_id=? ORDER BY number DESC",
+                        "SELECT a.number,started,ended,state,version,c.origin AS resumed_from FROM attempts a "
+                        "LEFT JOIN continuations c ON a.case_id=c.case_id AND a.number=c.number "
+                        "WHERE a.case_id=? ORDER BY a.number DESC",
                         (key,),
                     )
                 ]
@@ -289,7 +328,13 @@ class Store:
                 "INSERT INTO attempts(case_id,number,started,state) VALUES(?,?,?,'trabajando')",
                 (row[0], row[1] + 1, stamp),
             )
-        return self.get(row[0])
+            continued = db.execute(
+                "SELECT origin,seed FROM continuations WHERE case_id=? AND number=?", (row[0], row[1] + 1)
+            ).fetchone()
+        job = self.get(row[0])
+        if continued:
+            job["resume"] = {**json.loads(continued["seed"]), "origin": continued["origin"]}
+        return job
 
     def progress(self, job: dict, phase: str, version=None):
         with self.connect(True) as db:
@@ -346,23 +391,34 @@ class Store:
             if not count:
                 raise Conflict("El caso ya no está en curso.")
 
-    def retry(self, key: str, context: str | None = None, original: str = ""):
+    def retry(self, key: str, context: str | None = None, original: str = "", *, resume_from=None):
         with self.connect(True) as db:
-            row = db.execute("SELECT state,input,media_expired FROM cases WHERE id=?", (key,)).fetchone()
+            row = db.execute("SELECT * FROM cases WHERE id=?", (key,)).fetchone()
             if not row:
                 raise KeyError(key)
-            if row[0] in (*ACTIVE, "cola"):
+            if row["state"] in (*ACTIVE, "cola") or row["expires"] <= now():
                 raise Conflict("El caso sigue en curso.")
             if (
                 db.execute("SELECT count(*) FROM cases WHERE state IN ('cola','trabajando')").fetchone()[0]
                 >= MAX_CASES
             ):
                 raise Conflict("La cola está llena.")
-            payload = json.loads(row[1])
-            if row[2] and payload["files"]:
+            payload = json.loads(row["input"])
+            if (row["media_expired"] or row["created"] + 7 * DAY <= now()) and payload["files"]:
                 raise Conflict("Los adjuntos han caducado. Vuelve a enviarlos en un caso nuevo.")
+            number = row["attempt"] + 1
+            db.execute("DELETE FROM continuations WHERE case_id=? AND number=?", (key, number))
+            if resume_from is not None:
+                if resume_from != row["attempt"] or context is not None or original:
+                    raise Conflict("La entrada o la versión ha cambiado. Abre el caso actual.")
+                seed = self._plan(db, {**dict(row), "input": payload})
+                if not seed:
+                    raise Conflict("No hay una corrección pendiente verificable. Inicia otro intento.")
+                db.execute(
+                    "INSERT INTO continuations VALUES(?,?,?,?)", (key, number, resume_from, json.dumps(seed))
+                )
             if original:
-                if row[0] != "contexto" or payload["text"]:
+                if row["state"] != "contexto" or payload["text"]:
                     raise Conflict("Para comprobar otra leyenda, abre un caso nuevo.")
                 payload["text"] = original
             if context is not None:

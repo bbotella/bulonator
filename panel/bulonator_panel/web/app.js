@@ -1,7 +1,7 @@
 import {$, esc, api, icon, button, modal, question, toast, copy, validId} from "./ui.js"
 import {compose, prefill} from "./compose.js"
 import {followup, previewCard} from "./followup.js"
-import {jobView, listing, sharedReport, proposalView, pending, resultLabel} from "./reports.js"
+import {jobView, listing, sharedReport, proposalView, pending, resultLabel, replyChoices} from "./reports.js"
 
 let user, job, report, list = [], page = "", timer, generation = 0, signature = "", actionBusy = false
 const main = $("#page"), home = $("#home")
@@ -9,6 +9,14 @@ document.querySelectorAll("i[data-icon]").forEach(el => {el.outerHTML = icon(el.
 const owner = () => user.role === "owner"
 const privateMac = () => user.via === "mac"
 const guest = () => user.role === "guest"
+const tones = {familiar:"Familiar", directa:"Directa", detallada:"Detallada"}
+function chooseReply(tone) {
+  const choice = replyChoices(report).find(([key])=>key===tone)
+  if (!choice || !$("#reply")) return
+  for (const control of main.querySelectorAll("[data-tone]"))
+    control.setAttribute("aria-pressed", String(control.dataset.tone===tone))
+  $("#reply").textContent = choice[1]
+}
 const nav = (id, label, name, count=0) => {
   const active = page === id || (id === "bandeja" && page === "caso") ||
     (id === "compartidos" && page === "informe") || (id === "inicio" && page === "pegar")
@@ -89,15 +97,17 @@ function settings() {
     ${setting("Desde el iPhone","Abre el panel en Safari y elige Compartir → Añadir a pantalla de inicio. Puedes pegar un mensaje o adjuntar una captura." + (user.shortcut ? " El atajo copia el texto, enlace o imagen en el dispositivo y abre el panel. Pulsa Pegar y revisa el contenido antes de enviarlo." : ""),shortcut)}
     </div>${devices}
     <div class="card"><h2>Investigación</h2>
-    ${setting("Claude Code · "+user.plan,(user.online ? user.engine : "Mac desconectado")+" · Cada caso usa tu cuota de Claude.",usage)}
+    ${setting("Claude Code · "+user.plan,(user.online ? user.engine : "Mac desconectado")+" · Cada investigación usa tu cuota de Claude.",usage)}
+    ${setting("Modelo de verificación", user.model === "claude-opus-5-6" ? "Opus 5.6 para investigar, corregir y revisar." : user.model || "Según la sesión")}
     ${setting("Créditos de uso",user.confirmed ? "Has confirmado que están desactivados. El panel no puede comprobar si cambias ese ajuste en Claude." :
       "Falta tu confirmación en el Mac. La cola está detenida.",billing)}
     ${setting("Procesamiento local",user.online === false ? "Pendiente de conexión con el Mac" : (user.audio ? "Modelo de voz disponible" : "Falta el modelo de voz")+" · "+
       (user.browser ? "Navegador instalado" : "Falta Chromium"))}</div>
     <div class="card"><h2>Privacidad</h2>
+    ${setting("Coincidencias","Buscamos mensajes, enlaces y archivos parecidos entre tus informes aprobados. Si encontramos uno, tú decides si quieres investigar de nuevo. Esta búsqueda es local.")}
     ${setting("Qué sale del Mac","Claude recibe el texto, las imágenes y las transcripciones necesarias. La investigación puede realizar búsquedas y abrir fuentes públicas. No tiene acceso a tus chats.")}
     ${setting("Conservación","Las propuestas, los adjuntos y los derivados multimedia duran siete días. Los textos, informes y pruebas se conservan treinta días. Puedes borrarlos antes.")}
-    ${setting("Al compartir","Se muestra el informe revisado con sus fuentes y su respuesta, cuando exista. Comprueba los datos que aparecen antes de dar acceso. Retirarlo no borra copias que alguien ya haya hecho.")}
+    ${setting("Al compartir","Se muestra el informe revisado con sus fuentes y las respuestas disponibles. Las comparaciones de imágenes quedan en privado. Comprueba los datos antes de dar acceso. Retirarlo no borra copias que alguien ya haya hecho.")}
     </div></div>`
 }
 
@@ -160,6 +170,7 @@ async function refresh(navigate=false) {
     const [data,proposals] = await Promise.all([endpoint ? api(endpoint) : null,
       (user.guest || target === "propuestas") ? api("propuestas") : []])
     if (run !== generation) return
+    const tone = !navigate && main.querySelector('[data-tone][aria-pressed="true"]')?.dataset.tone
     page = target
     header(proposals)
     main.hidden = isHome
@@ -186,8 +197,9 @@ async function refresh(navigate=false) {
     } else if (page === "informe") main.innerHTML = sharedReport(report)
     else if (page === "ajustes") main.innerHTML = settings()
     else if (page === "caso") {
-      const current = [job.id,job.viewing,job.state,job.phase,job.detail,job.shared,job.review_reason,job.audit?.length,
-        job.extracts?.length,user.pause,user.online,job.report?.titular,JSON.stringify(job.thread),job.previews].join(":")
+      const current = [job.id,job.viewing,job.historical,job.state,job.phase,job.detail,job.shared,job.review_reason,job.audit?.length,
+        job.extracts?.length,user.pause,user.online,job.report?.titular,JSON.stringify(job.thread),job.previews,
+        job.can_resume,JSON.stringify(job.matches),job.inspection?.map(m=>m.pair?.length)].join(":")
       if (signature !== current) {
         const open = navigate ? [] : [...main.querySelectorAll("details[open]")].map(d=>d.id).filter(Boolean)
         main.innerHTML = jobView(job,user)
@@ -195,6 +207,7 @@ async function refresh(navigate=false) {
         signature=current
       }
     }
+    if (tone) chooseReply(tone)
     const active = list.some(j => pending(j.state)) || job && pending(job.state)
     if (page !== "ajustes" && !$("#dialog").open && !document.hidden)
       timer=setTimeout(()=>refresh(),active ? 3500 : 30000)
@@ -217,15 +230,20 @@ async function act(action, el) {
   const post = async (endpoint, data={}, message) => {
     await api(endpoint,data)
     if (message) toast(message)
+    if (path && [path+"resolver",path+"repetir"].includes(endpoint) && location.hash !== "#caso/"+job.id) {
+      location.hash="caso/"+job.id
+      return
+    }
     await refresh()
   }
   switch (action) {
     case "poster": if (job?.report) previewCard(job); break
     case "followup": if (job?.report) followup(job,user.plan); break
     case "reload": location.reload(); break
-    case "copy": if (report?.respuesta) await copy(report.respuesta); break
+    case "tone": chooseReply(el.dataset.tone); break
+    case "copy": if ($("#reply")) await copy($("#reply").textContent); break
     case "send":
-      if (report?.respuesta) await navigator.share({text:report.respuesta})
+      if ($("#reply")) await navigator.share({text:$("#reply").textContent})
       break
     case "code": {
       const result = await api("codigo",{})
@@ -266,12 +284,23 @@ async function act(action, el) {
     case "publish":
       modal("Compartir informe",`<p>La cuenta invitada podrá ver el informe, sus fuentes y la respuesta en Compartidos. Revisa si aparecen datos privados. Los archivos originales, tu historial y las notas internas seguirán siendo privados.</p>
         <details class="space"><summary>Revisar el informe que va a ver</summary><div class="prose">${report.informe}</div></details>
-        ${report.respuesta ? `<p class="aside literal">${esc(report.respuesta)}</p>` : ""}`,
+        ${replyChoices(report).map(([key,text])=>`<details class="space"><summary>Respuesta · ${tones[key]}</summary>
+          <p class="aside literal">${esc(text)}</p></details>`).join("")}`,
         "Compartir",()=>post(path+"compartir",{attempt:job.attempt},"Informe compartido en el panel"))
       break
     case "unshare":
       question("Retirar acceso","El informe ya no aparecerá en Compartidos. Las copias anteriores seguirán existiendo.",
         "Retirar",()=>post(path+"retirar",{},"Acceso retirado"),true)
+      break
+    case "resolve":
+      question("Resolver lo pendiente",
+        "Se retomarán el borrador y las notas de revisión. Se comprobarán otra vez las fuentes. Conservarás este intento y se usará cuota de tu plan.",
+        "Continuar",()=>post(path+"resolver",{attempt:job.attempt},"Investigación retomada"))
+      break
+    case "verify-new":
+      question("Comprobar este caso",
+        "Se hará una verificación independiente con tu cuota de Claude. El informe anterior seguirá intacto.",
+        "Verificar",()=>post(path+"repetir",{},"En cola"))
       break
     case "retry":
       modal("Nuevo intento",`<p>Se conservará el intento anterior. Volver a investigar consume cuota de tu plan.

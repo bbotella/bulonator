@@ -12,9 +12,11 @@ from pathlib import Path
 
 from . import engine
 from .config import Pause
+from .continuation import required_roles, restore
 from .editorial import MAX_ROUNDS, Audit, check_draft, complete, documents, read
 from .payload import read_json, write_json
 from .profile import create_plugin
+from .recall import query
 from .store import Store
 
 log = logging.getLogger("bulonator")
@@ -32,14 +34,12 @@ def lock(data: Path):
 
 def verify_research(case: Path, roles: set[str]):
     cap = read_json(case / "captura.json")
-    required = {"captura", "verificador", "origen"}
-    if any(m["tipo"] in ("Vídeo", "Imagen", "Audio") for m in cap["media"]):
-        required.add("multimedia")
-        if not any(n.startswith("evidencias/multimedia-") for n in documents(case)):
-            raise Pause("revision", "Falta el documento de análisis multimedia.")
+    required = required_roles(cap)
+    if "multimedia" in required and not any(n.startswith("evidencias/multimedia-") for n in documents(case)):
+        raise Pause("revision", "Falta el documento de análisis multimedia.")
     if not required <= roles:
         raise Pause("revision", "Faltan encargos terminados de " + ", ".join(sorted(required - roles)) + ".")
-    if not check_draft(case)["ok"]:
+    if not check_draft(case)["informe_ok"]:
         raise Pause("revision", "Los documentos no han superado la validación. La respuesta queda bloqueada.")
 
 
@@ -57,13 +57,25 @@ async def investigate(store: Store, job: dict):
     store.engine(await engine.session(cfg, case))
     update("Preparando los archivos" if job["input"]["files"] else "Leyendo el contenido")
     await engine.prepare(cfg, attempt)
+    if job["attempt"] == 1 and not job["input"].get("previous") and (case / "captura.json").is_file():
+        update("Buscando en tus verificaciones")
+        if await store.has_match(job, query(case)):
+            raise Pause("coincidencia", "Hay una comprobación anterior que podría servirte.")
+    resume = job.get("resume")
+    if resume:
+        update("Recuperando la investigación anterior")
+        restore(resume, store.resume_dir(job), case)
     create_plugin(attempt)
     update("Comprobando las herramientas")
     for number in (0, 1):
         await engine.invoke(cfg, attempt, number, probe=True)
-    stream = await engine.invoke(cfg, attempt, update=update)
+    if resume:
+        update("Resolviendo lo pendiente")
+    stream = await engine.invoke(cfg, attempt, fix=bool(resume), update=update)
     roles = set(stream.roles)
-    models = {"investigacion": stream.model}
+    if resume:
+        roles.update(resume["roles"])
+    models = {"continuacion" if resume else "investigacion": stream.model}
     for number in range(1, MAX_ROUNDS + 1):
         if (attempt / "pregunta.json").is_file():
             raise Pause("contexto", read_json(attempt / "pregunta.json")["pregunta"])
@@ -73,12 +85,13 @@ async def investigate(store: Store, job: dict):
         update("Comprobando la conclusión")
         review = await engine.invoke(cfg, attempt, number, update=update)
         models[f"auditoria_{number}"] = review.model
-        decision = audit.verify(review.receipts)
+        decision = audit.verify(review.receipts, seen=review.images)
         with (case / "03-auditoria.md").open("a", encoding="utf-8") as file:
-            file.write(f"\n## Ronda {number} · {decision['dictamen']}\n\n{decision['motivo']}\n")
+            scope = " · Solo informe" if decision.get("alcance") == "informe" else ""
+            file.write(f"\n## Ronda {number} · {decision['dictamen']}{scope}\n\n{decision['motivo']}\n")
         if decision["dictamen"] == "PALANTE":
             update("Comprobando la versión final")
-            return complete(case, audit, review.receipts, models)
+            return complete(case, audit, review.receipts, models, seen=review.images)
         if number < MAX_ROUNDS:
             update("Revisando los datos del informe")
             fixed = await engine.invoke(cfg, attempt, fix=True, update=update)

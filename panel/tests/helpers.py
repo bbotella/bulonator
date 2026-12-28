@@ -19,6 +19,25 @@ SAMPLES = {URL_BOE: TEXTO_BOE, URL_MONCLOA: TEXTO_MONCLOA, URL_COPIA: "Copia de 
 REASON = "Revisión editorial de prueba. Corresponden la fuente, el texto y su ubicación en el documento."
 
 
+def decide(case, decision="PALANTE", scope="informe"):
+    audit = Audit(case, 1)
+    ids = {audit.opened(url, {"texto": text})["id"] for url, text in SAMPLES.items()}
+    response = audit.record(decision, REASON, scope=scope)
+    ids.add(response["id"])
+    (case / "03-auditoria.md").write_text("Revisión simulada. " + REASON)
+    records = [
+        {
+            "auditoria": False,
+            "diagnostico": False,
+            "terminado": True,
+            "agentes": ["captura", "verificador", "origen"],
+        },
+        {"auditoria": True, "diagnostico": False, "terminado": True, "recibos": sorted(ids)},
+    ]
+    (case.parent / "actividad.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records))
+    return audit, ids
+
+
 def new_store(folder: Path) -> Store:
     return Store(Settings(folder / "datos", origin="https://panel.home.arpa"))
 

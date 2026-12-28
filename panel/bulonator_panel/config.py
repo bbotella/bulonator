@@ -15,6 +15,7 @@ DEFAULT_PORT = 8000
 DEFAULT_RELAY_PORT = 8001
 PLANS = ("pro", "max", "ultra")
 DEFAULT_PLAN = PLANS[0]
+DEFAULT_MODEL = "claude-opus-5-6"
 MAX_FILE = 80 * 1024 * 1024
 MAX_INPUT = MAX_FILE + 256 * 1024
 MAX_FILES = 4
@@ -26,7 +27,7 @@ RUN_SECONDS = 40 * 60
 DAY = 86400
 ACTIVE = ("trabajando", "cancelando")
 WAITING = ("sesion", "cuota", "confirmacion", "permisos")
-FINISHED = ("listo", "revision", "error", "cancelado", "interrumpido", "contexto")
+FINISHED = ("listo", "revision", "error", "cancelado", "interrumpido", "contexto", "coincidencia")
 
 
 @dataclass(frozen=True)
@@ -36,7 +37,7 @@ class Settings:
     origin: str = ""
     claude: str = "claude"
     plan: str = DEFAULT_PLAN
-    model: str = ""
+    model: str = DEFAULT_MODEL
     timeout: int = RUN_SECONDS
     relay_port: int = DEFAULT_RELAY_PORT
 

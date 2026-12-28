@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import engine
 from .config import DEFAULT_PLAN, DEFAULT_PORT, MAX_FILE, PLANS, Pause, Settings
+from .continuation import validate_seed
 from .payload import make_input
 from .profile import env
 from .wire import BLOCK, MAX_LINE, VERSION, archive, encode
@@ -32,6 +33,16 @@ class Link:
         self.phase = self.version = self.result = None
         self.state = "trabajando"
         self.root = None
+        self.lookup = None
+
+    async def has_match(self, job, lookup):
+        # Solo vuelve un sí o un no. El modelo nunca recibe casos de la bandeja.
+        future = asyncio.get_running_loop().create_future()
+        self.lookup = (lookup, future)
+        try:
+            return await future
+        finally:
+            self.lookup = None
 
     def engine(self, value):
         self.health["engine"] = value
@@ -43,6 +54,9 @@ class Link:
 
     def attempt_dir(self, job):
         return self.root / f"intento-{job['attempt']}"
+
+    def resume_dir(self, job):
+        return self.root / "base"
 
     def get(self, key):
         return {"state": self.state}
@@ -84,6 +98,13 @@ class Link:
                     chunk = await self.pipe.stdout.readexactly(min(size, BLOCK))
                     file.write(chunk)
                     size -= len(chunk)
+        if "resume" in job:
+            validate_seed(job["resume"])
+            for name, info in job["resume"]["files"].items():
+                dest = self.resume_dir(job) / name
+                dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                with dest.open("xb") as file:
+                    file.write(await self.pipe.stdout.readexactly(info["size"]))
 
     async def cycle(self):
         await self.send("claim")
@@ -99,9 +120,19 @@ class Link:
             try:
                 while not task.done():
                     await asyncio.wait([task], timeout=0.9)
-                    await self.send("tick", job, phase=self.phase, version=self.version)
+                    lookup = self.lookup
+                    await self.send(
+                        "tick",
+                        job,
+                        phase=self.phase,
+                        version=self.version,
+                        lookup=lookup[0] if lookup else None,
+                    )
                     self.phase = self.version = None
-                    self.state = (await self.read())["state"]
+                    response = await self.read()
+                    self.state = response["state"]
+                    if lookup and not lookup[1].done():
+                        lookup[1].set_result(response["match"])
                 await task
             finally:
                 task.cancel()
@@ -125,8 +156,12 @@ class Link:
 
     async def start(self):
         config = await self.read()
-        if config["version"] != VERSION or config["plan"] != self.cfg.plan:
-            raise ValueError("El servidor y el trabajador tienen versiones o planes incompatibles.")
+        if (
+            config["version"] != VERSION
+            or config["plan"] != self.cfg.plan
+            or config.get("model") != self.cfg.model
+        ):
+            raise ValueError("Revisa la versión, el plan y el modelo del servidor y el trabajador.")
         try:
             self.engine(await engine.session(self.cfg, self.cfg.data))
         except Pause:

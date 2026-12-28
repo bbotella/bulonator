@@ -55,6 +55,7 @@ def prepare(
         "docs/pypi/bulonator-nucleo.md",
         "panel/pyproject.toml",
         "panel/uv.lock",
+        "panel/bulonator_panel/ocr.swift",
     ]
     for folder, pattern in (
         ("src/bulonator", "**/*.py"),
@@ -73,6 +74,9 @@ def prepare(
         dest.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
         shutil.copyfile(ROOT / name, dest)
     work = release / "panel"
+    if shutil.which("swiftc"):
+        source = work / "bulonator_panel" / "ocr.swift"
+        subprocess.run(["swiftc", str(source), "-o", str(source.with_suffix(""))], check=True)
     subprocess.run(
         ["uv", "sync", "--locked", "--no-dev", "--extra", "audio", "--python", python], cwd=work, check=True
     )

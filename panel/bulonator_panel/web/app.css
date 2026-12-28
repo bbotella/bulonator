@@ -237,3 +237,29 @@ dialog .line{display:flex;align-items:center;gap:10px}dialog input[type=checkbox
   .answer .actions>:only-child{grid-column:1/-1}.answer .actions svg{width:16px;height:16px}
   .claim .proof{font-size:14px}.proof blockquote{font-size:15px}#attach small{font-size:12px}#attach{padding-inline:11px;gap:8px}.editor textarea{height:97px}}
 @media print{body{background:white}nav,.top,.actions,.back,.privacy,.button,button,#alert,#toast{display:none!important}.card{box-shadow:none;border:0;padding:10px 0}.shell{width:100%}.fold:not([open]){display:none}.sources{break-inside:avoid}}
+
+/* Resultados y material que solo ve el titular */
+.reply-switch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:4px;
+  margin-top:17px;border-radius:14px;background:#e3f0e9}
+.reply-switch button{font-size:14px;min-width:0;padding:7px 3px;color:var(--muted);border-radius:11px}
+.reply-switch button:hover{color:var(--deep)}
+.reply-switch button[aria-pressed=true]{background:var(--paper);color:var(--deep);font-weight:690;
+  box-shadow:0 1px 5px #16352c11,0 0 0 1px #16352c08}
+.reply-pending{background:var(--soft)}.reply-pending h2{color:var(--deep);font-size:18px;margin-bottom:8px}
+.decisive{margin:17px 0 -7px;border-top:1px solid var(--line);font-size:15px}
+.decisive summary{padding:14px 0 4px;cursor:pointer;color:var(--green);font-weight:640}
+.decisive .proof{padding:10px 0}
+.recall .title{margin-bottom:10px}
+.match{display:grid;gap:8px;color:var(--ink);padding:16px;border:1px solid var(--line);
+  border-radius:14px;text-decoration:none;background:var(--soft);margin-top:17px}
+.match:hover{border-color:var(--green)}
+.open-match{color:var(--green);font-size:14px;font-weight:650}
+.open-match svg{width:16px;height:16px}
+.inspection summary small{display:block;color:var(--deep);margin-bottom:4px}
+.inspection>div>p{margin:8px 0}
+.comparison{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,184px),1fr));gap:12px;margin:12px 0}
+.comparison figure{display:flex;flex-direction:column;justify-content:center;align-items:center;
+  text-align:center;gap:10px;font-size:13px;font-weight:600;background:var(--soft);
+  border:1px solid var(--line);border-radius:14px;padding:10px}
+.comparison img{display:block;max-width:100%;width:100%;border-radius:8px;max-height:300px;object-fit:contain}
+@media(max-width:420px){.reply-switch button{font-size:13px;padding:5px 1px}.match{padding:13px}}

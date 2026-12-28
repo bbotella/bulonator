@@ -63,15 +63,18 @@ def failure(text: str):
 
 
 class Stream:
-    def __init__(self, number=0, probe=False, update=None):
+    def __init__(self, number=0, probe=False, update=None, *, expected_model=""):
+        self.expected_model = expected_model
         self.audit = bool(number)
         self.probe = probe
         self.update = update or (lambda *a: None)
         self.initialized = self.done = False
         self.roles, self.receipts = set(), set()
+        self.images = set()
         self.pending = {}
         self.tools = {}
         self.model = self.version = ""
+        self.observed: dict[str, set[str]] = {}
         self.usage = {}
         self.started = stamp()
         self.phase = ""
@@ -107,11 +110,16 @@ class Stream:
         self.model = event.get("model", "")
         if not self.version or not self.model:
             raise Pause("permisos", PERMISSION)
+        self.check_model(self.model)
         self.initialized = True
         self.update(
             "Revisando el informe" if self.audit else "Revisando el material",
             f"Bulonator {VERSION} · Claude Code {self.version} · {self.model}",
         )
+
+    def check_model(self, model):
+        if self.expected_model and model.removesuffix("[1m]") != self.expected_model.removesuffix("[1m]"):
+            raise Pause("permisos", "Claude Code no activó el modelo elegido. Comprueba la versión y el plan.")
 
     def use(self, event, block):
         name = block["name"].removeprefix("mcp__bulonator__")
@@ -138,14 +146,21 @@ class Stream:
             self.phase = phase
             self.update(phase)
         self.tools[name] = self.tools.get(name, 0) + 1
-        self.pending[block["id"]] = (name, role)
+        self.pending[block["id"]] = (name, role, info.get("nombre") if name == "ver_imagen" else None)
 
     def returned(self, event, block):
-        name, role = self.pending.pop(block.get("tool_use_id"), ("", ""))
+        name, role, image = self.pending.pop(block.get("tool_use_id"), ("", "", None))
         if block.get("is_error"):
             return
         if role:
             self.roles.add(role)
+        if (
+            image
+            and self.audit
+            and not event.get("parent_tool_use_id")
+            and re.fullmatch(r"media/(M\d+/(imagen|resumen|fotograma-\d+)|vista-[AB][1-6])\.jpg", image)
+        ):
+            self.images.add(image)
         if self.audit and not event.get("parent_tool_use_id") and name in ("leer", "dictaminar"):
             self.receipts.update(re.findall(r"prueba_([0-9a-f]{32})\b", json.dumps(block.get("content"))))
 
@@ -174,6 +189,16 @@ class Stream:
         elif kind in ("assistant", "user"):
             if obj.get("error"):
                 failure(str(obj["error"]) + str(obj.get("message", {}).get("content", "")))
+            # La CLI también emite avisos sintéticos sin una llamada al modelo.
+            if (
+                kind == "assistant"
+                and (model := (obj.get("message") or {}).get("model"))
+                and model != "<synthetic>"
+            ):
+                self.check_model(model)
+                parent = obj.get("parent_tool_use_id")
+                role = self.pending.get(parent, ("", "", None))[1] if parent else ""
+                self.observed.setdefault(role or ("agente" if parent else "principal"), set()).add(model)
             for block in (obj.get("message") or {}).get("content") or []:
                 if isinstance(block, dict):
                     if block.get("type") == "tool_use":
@@ -187,10 +212,12 @@ class Stream:
             "fin": stamp(),
             "cli": self.version,
             "modelo": self.model,
+            "modelos_observados": {key: sorted(models) for key, models in self.observed.items()},
             "auditoria": self.audit,
             "diagnostico": self.probe,
             "herramientas": self.tools,
             "agentes": sorted(self.roles),
+            "imagenes": sorted(self.images),
             "uso": self.usage,
             "terminado": self.done,
             "recibos": sorted(self.receipts),
@@ -257,7 +284,7 @@ async def session(cfg: Settings, cwd: Path):
 async def invoke(cfg: Settings, attempt: Path, number=0, *, fix=False, probe=False, update=None):
     work = attempt / "trabajo"
     await session(cfg, work)
-    stream = Stream(number, probe, update)
+    stream = Stream(number, probe, update, expected_model=cfg.model)
     try:
         code, _ = await run(command(cfg, attempt, number, fix, probe), work, stream)
         if code or not (stream.initialized and stream.done):

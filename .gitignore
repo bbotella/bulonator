@@ -20,4 +20,5 @@ skills/bulonator/scripts/_vendor/
 .DS_Store
 Thumbs.db
 *.part
+panel/bulonator_panel/ocr
 .idea/
