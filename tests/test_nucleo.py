@@ -30,6 +30,7 @@ from bulonator.nucleo import busqueda as mod_buscar  # noqa: E402
 from bulonator.nucleo import fuentes as mod_fuentes  # noqa: E402
 from bulonator.nucleo import lectura as mod_leer  # noqa: E402
 from bulonator.nucleo import red  # noqa: E402
+from bulonator.nucleo.documentos import Evidencia  # noqa: E402
 from bulonator.nucleo.validacion import cita_en_texto, fragmentos  # noqa: E402
 import caso_ejemplo as ej  # noqa: E402
 
@@ -279,6 +280,31 @@ class TestFuentesRegistradas(unittest.TestCase):
 
 
 class TestCitas(unittest.TestCase):
+    def test_comillas_de_la_traduccion_no_crean_citas(self):
+        original = "The library opened its doors in April."
+        for nombre in ("«Central»", "“Central”", '"Central"'):
+            campo = f'«{original}» [La biblioteca {nombre} abrió en abril.]'
+            ev = Evidencia("E-A1-01", "ficha.md", {"Cita literal": campo})
+            self.assertEqual(ev.citas, [original])
+            self.assertEqual(cita_en_texto(ev.citas[0], original), "exacta")
+
+    def test_traduccion_no_sustituye_al_original_sin_comillas(self):
+        fuente = "The library opened its doors in April."
+        otro = "The station remained closed."
+        campo = f"{otro} [El aviso [1] decía «{fuente}»]"
+        ev = Evidencia("E-A1-01", "ficha.md", {"Cita literal": campo})
+        self.assertEqual(ev.citas, [otro])
+        self.assertEqual(cita_en_texto(ev.citas[0], fuente), "no")
+        self.assertEqual(cita_en_texto(f"[solo «{fuente}»]", fuente), "corta")
+
+    def test_varios_originales_con_elipsis_y_traduccion(self):
+        campo = '«The library opened […] in April this year» [«Central» abrió en abril] “It is free” [Es gratis]'
+        ev = Evidencia("E-A1-01", "ficha.md", {"Cita literal": campo})
+        self.assertEqual(ev.citas, ["The library opened […] in April this year", "It is free"])
+        self.assertEqual(fragmentos(ev.citas[0]), ["The library opened", "in April this year"])
+        self.assertEqual(fragmentos("One two three [...] four five six [versión [1] con …]"),
+                         ["One two three", "four five six"])
+
     def test_fragmentos(self):
         self.assertEqual(fragmentos("uno dos tres […] cuatro cinco seis [trad.: four]"),
                          ["uno dos tres", "cuatro cinco seis"])

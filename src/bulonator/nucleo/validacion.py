@@ -21,8 +21,8 @@ from pathlib import Path
 
 from .caso import RegistroPaginas, busquedas, normalizar_url
 from .documentos import (ID_EVIDENCIA_RE, URL_RE, apartados_del_informe, cabecera_del_informe, calificacion_en,
-                         fuentes_del_informe,
-                         id_valido, leer_evidencias, publicaciones, sin_comentarios)
+                         fuentes_del_informe, id_valido, leer_evidencias, publicaciones,
+                         sin_comentarios, sin_traducciones)
 from .reglas import calificaciones, plataformas, reglas
 from .resultado import comprobar_resultado
 from .texto import longitud
@@ -52,8 +52,7 @@ def _normalizar(texto: str, estricto: bool = True) -> str:
 
 def fragmentos(cita: str) -> list:
     """Trozos comprobables de una cita: se corta por las elipsis y se quitan las traducciones entre corchetes."""
-    marcada = _CORTE.sub("␞", cita)
-    marcada = re.sub(r"\[[^\]]*\]", " ", marcada)
+    marcada = _CORTE.sub("␞", sin_traducciones(cita))
     return [f.strip() for f in marcada.split("␞") if f.strip()]
 
 

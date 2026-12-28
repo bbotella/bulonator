@@ -24,6 +24,28 @@ def _sin_puntuacion_final(url: str) -> str:
     return url.rstrip(".,;:)»”")
 
 
+def sin_traducciones(texto: str) -> str:
+    """Separa el original de las traducciones entre corchetes (EV-8) y conserva las elipsis."""
+    if "[" not in texto:
+        return texto
+    partes = []
+    nivel = inicio = desde = 0
+    for i, caracter in enumerate(texto):
+        if caracter == "[":
+            if not nivel:
+                inicio = i
+            nivel += 1
+        elif caracter == "]" and nivel:
+            nivel -= 1
+            # La traducción puede incluir una referencia [n] o comillas propias.
+            if not nivel and texto[inicio + 1:i].strip() not in ("...", "…"):
+                partes.append(texto[desde:inicio])
+                partes.append(" ")
+                desde = i + 1
+    partes.append(texto[desde:])
+    return "".join(partes)
+
+
 @dataclass
 class Evidencia:
     id: str
@@ -60,8 +82,10 @@ class Evidencia:
         valor = self.campo("Cita literal").strip()
         if not valor or valor in {"—", "-", "n/a", "no aplica"}:
             return []
-        encontradas = [next(g for g in m.groups() if g) for m in _CITA_RE.finditer(valor)]
-        return encontradas or [valor]
+        # Localizar primero las comillas podría convertir un nombre de la traducción en la única cita.
+        original = sin_traducciones(valor).strip()
+        encontradas = [next(g for g in m.groups() if g) for m in _CITA_RE.finditer(original)]
+        return encontradas or [original or valor]
 
 
 def leer_evidencias(caso) -> list:
