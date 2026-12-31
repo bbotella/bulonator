@@ -117,7 +117,9 @@ localidad del perfil de usuario. Distingue la fecha del material de la de la afi
 Afirmación central. Nunca atribuyas a la captura la pregunta o la opinión del propietario.
 3. En paralelo encarga bulonator:bulonator-verificador por afirmación o grupo (incluso si la aparente
 afirmación fuese una opinión), bulonator:bulonator-origen siempre, y bulonator:bulonator-multimedia
-para imágenes, vídeo o audio. Cada encargo ha de guardar su propio registro. Respeta los límites normales.
+para audio, vídeo e imágenes. Las miniaturas de un artículo marcadas con verificar_imagen=false
+no requieren ese encargo. Mantén el análisis de cada contraste-Mn.json.
+Cada encargo ha de guardar su propio registro. Respeta los límites normales.
 4. Consulta todas las evidencias de indice. Aplica la deliberación y escribe informe.md y publicacion.md
 según templates/informe.md y templates/publicacion.md. Para el panel bastan las secciones obligatorias
 1 y 4 del documento de publicaciones con sus títulos exactos y sendos bloques de código text.

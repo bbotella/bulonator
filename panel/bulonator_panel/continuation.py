@@ -36,7 +36,11 @@ def checksum(data: bytes) -> str:
 
 def required_roles(cap: dict) -> set[str]:
     roles = REQUIRED.copy()
-    if any(m["tipo"] in ("Vídeo", "Imagen", "Audio") for m in cap["media"]):
+    # Solo se excluyen las miniaturas que la captura ha marcado expresamente como contexto.
+    if any(
+        m["tipo"] in ("Vídeo", "Audio") or (m["tipo"] == "Imagen" and m.get("verificar_imagen") is not False)
+        for m in cap["media"]
+    ):
         roles.add("multimedia")
     return roles
 

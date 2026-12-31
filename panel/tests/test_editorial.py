@@ -6,10 +6,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from helpers import REASON, SAMPLES, URL_BOE, approve, draft, finished, new_store
+from helpers import REASON, SAMPLES, URL_BOE, approve, decide, draft, finished, new_store
 
 from bulonator_panel.channel import validate_delivery
 from bulonator_panel.config import Pause
+from bulonator_panel.continuation import plan, required_roles
 from bulonator_panel.editorial import Audit, check_draft, complete, read
 from bulonator_panel.payload import make_input, read_json, write_json
 from bulonator_panel.store import Conflict
@@ -109,6 +110,42 @@ class EditorialTest(unittest.TestCase):
         (self.attempt / "actividad.jsonl").write_text("".join(json.dumps(row) + "\n" for row in entries))
         with self.assertRaises(ValueError):
             validate_delivery(self.attempt, self.payload)
+
+    def article_with_thumbnails(self):
+        self.payload["url"] = "https://example.org/noticia"
+        write_json(self.attempt / "entrada.json", self.payload)
+        capture = self.case / "captura.json"
+        media = [
+            {"tipo": "Imagen", "id": f"M{i}", "verificar_imagen": False, "sha256": str(i) * 64} for i in (1, 2)
+        ]
+        write_json(capture, {**read_json(capture), "entrada": self.payload["url"], "media": media})
+
+    def test_article_thumbnails_allow_research_and_audited_delivery(self):
+        self.article_with_thumbnails()
+        verify_research(self.case, {"captura", "verificador", "origen"})
+        audit, ids = approve(self.case)
+        complete(self.case, audit, ids, {})
+        self.assertTrue(validate_delivery(self.attempt, self.payload)["compartible"])
+
+    def test_article_thumbnails_allow_continuation_after_changes_requested(self):
+        self.article_with_thumbnails()
+        decide(self.case, "CAMBIOS", "completo")
+        seed = plan(self.attempt, self.payload, "revision")
+        self.assertIsNotNone(seed)
+        self.assertEqual(set(seed["roles"]), {"captura", "verificador", "origen"})
+
+    def test_thumbnail_does_not_exempt_other_media_or_legacy_images(self):
+        thumbnail = {"tipo": "Imagen", "verificar_imagen": False}
+        for item in (
+            {"tipo": "Imagen", "verificar_imagen": True},
+            {"tipo": "Imagen"},
+            {"tipo": "Imagen", "verificar_imagen": None},
+            {"tipo": "Imagen", "verificar_imagen": 0},
+            {"tipo": "Vídeo", "verificar_imagen": False},
+            {"tipo": "Audio"},
+        ):
+            with self.subTest(item=item):
+                self.assertIn("multimedia", required_roles({"media": [thumbnail, item]}))
 
     def test_require_origin_and_multimedia_roles_and_documents(self):
         with self.assertRaises(Pause):
